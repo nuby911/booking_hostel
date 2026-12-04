@@ -1,0 +1,142 @@
+import type { PrismaClient } from "@prisma/client";
+import { Router } from "express";
+import type { StorageGateway } from "../../config/supabase";
+import { requireAdmin, requireAuth } from "../../middlewares/auth.middleware";
+import { parseSingleImageUpload } from "../../middlewares/upload.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { AdminController } from "./admin.controller";
+import {
+  adminPaymentsQuerySchema,
+  adminReportsQuerySchema,
+  adminReservationsQuerySchema,
+  checkinSchema,
+  createFacilitySchema,
+  createFaqSchema,
+  createRoomSchema,
+  idParamSchema,
+  roomImageParamSchema,
+  updateFacilitySchema,
+  updateFaqSchema,
+  updateRoomSchema,
+  updateSettingsSchema,
+} from "./admin.schema";
+import { AdminService } from "./admin.service";
+
+export function createAdminRouter(
+  prisma: PrismaClient,
+  storage: StorageGateway
+): Router {
+  const router = Router();
+  const service = new AdminService(prisma, storage);
+  const controller = new AdminController(service);
+
+  router.use(requireAuth, requireAdmin);
+
+  // Dashboard
+  router.get("/dashboard", controller.dashboard);
+
+  // Rooms
+  router.get("/rooms", controller.listRooms);
+  router.post("/rooms", validate({ body: createRoomSchema }), controller.createRoom);
+  router.patch(
+    "/rooms/:id",
+    validate({ params: idParamSchema, body: updateRoomSchema }),
+    controller.updateRoom
+  );
+  router.delete(
+    "/rooms/:id",
+    validate({ params: idParamSchema }),
+    controller.deleteRoom
+  );
+
+  // Room images (Supabase Storage)
+  router.post(
+    "/rooms/:id/images",
+    validate({ params: idParamSchema }),
+    parseSingleImageUpload("image"),
+    controller.uploadRoomImage
+  );
+  router.patch(
+    "/rooms/:id/images/:imageId/primary",
+    validate({ params: roomImageParamSchema }),
+    controller.setPrimaryRoomImage
+  );
+  router.delete(
+    "/rooms/:id/images/:imageId",
+    validate({ params: roomImageParamSchema }),
+    controller.deleteRoomImage
+  );
+
+  // Facilities
+  router.get("/facilities", controller.listFacilities);
+  router.post(
+    "/facilities",
+    validate({ body: createFacilitySchema }),
+    controller.createFacility
+  );
+  router.patch(
+    "/facilities/:id",
+    validate({ params: idParamSchema, body: updateFacilitySchema }),
+    controller.updateFacility
+  );
+  router.delete(
+    "/facilities/:id",
+    validate({ params: idParamSchema }),
+    controller.deleteFacility
+  );
+
+  // Reservations
+  router.get(
+    "/reservations",
+    validate({ query: adminReservationsQuerySchema }),
+    controller.listReservations
+  );
+  router.patch(
+    "/reservations/:id/checkin",
+    validate({ params: idParamSchema, body: checkinSchema }),
+    controller.checkin
+  );
+  router.patch(
+    "/reservations/:id/checkout",
+    validate({ params: idParamSchema }),
+    controller.checkout
+  );
+
+  // Payments
+  router.get(
+    "/payments",
+    validate({ query: adminPaymentsQuerySchema }),
+    controller.listPayments
+  );
+
+  // FAQs
+  router.get("/faqs", controller.listFaqs);
+  router.post("/faqs", validate({ body: createFaqSchema }), controller.createFaq);
+  router.patch(
+    "/faqs/:id",
+    validate({ params: idParamSchema, body: updateFaqSchema }),
+    controller.updateFaq
+  );
+  router.delete(
+    "/faqs/:id",
+    validate({ params: idParamSchema }),
+    controller.deleteFaq
+  );
+
+  // Settings
+  router.get("/settings", controller.getSettings);
+  router.patch(
+    "/settings",
+    validate({ body: updateSettingsSchema }),
+    controller.updateSettings
+  );
+
+  // Reports
+  router.get(
+    "/reports",
+    validate({ query: adminReportsQuerySchema }),
+    controller.reports
+  );
+
+  return router;
+}

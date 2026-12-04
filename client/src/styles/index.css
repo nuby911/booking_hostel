@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./motion.css";
+@import "./print.css";
+
+@theme {
+  --color-brand: #2563eb;
+  --color-brand-hover: #1d4ed8;
+  --color-brand-subtle: #eff6ff;
+  --color-ink: #0a0a0a;
+  --color-ink-secondary: #525252;
+  --color-line: #e5e7eb;
+  --font-sans: "Inter", system-ui, sans-serif;
+}
