@@ -238,7 +238,12 @@ test.describe("HOSTELIA E2E & Style Compliance", () => {
     await page.goto("/", { waitUntil: "networkidle" });
     await page.fill("#hero-checkin", "2026-12-10");
     await page.fill("#hero-checkout", "2026-12-12");
-    await page.selectOption("#hero-guests", "2");
+    await page.getByRole("button", { name: "Tamu" }).click();
+    await page.getByRole("option", { name: "3 Tamu" }).click();
+    await expect(page.locator("#hero-guests")).toHaveValue("3");
+    await page.getByRole("button", { name: "Tamu" }).click();
+    await page.getByRole("option", { name: "2 Tamu" }).click();
+    await expect(page.locator("#hero-guests")).toHaveValue("2");
     await page.locator("section[aria-label='Hero'] button[type='submit']").click();
 
     await expect(page).toHaveURL(/\/rooms\?checkIn=2026-12-10&checkOut=2026-12-12&guests=2/);

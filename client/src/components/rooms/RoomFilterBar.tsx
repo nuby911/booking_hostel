@@ -3,6 +3,7 @@ import { SlidersHorizontal, X } from "lucide-react";
 import { useFacilities } from "@/hooks/useRooms";
 import { FacilityIcon } from "@/components/rooms/RoomCard";
 import { Button } from "@/components/ui/button";
+import { CompactSelect } from "@/components/ui/compact-select";
 import { Input } from "@/components/ui/input";
 import { addDaysToDateInput, diffNights, formatRupiah, toDateInputValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,14 @@ export interface RoomFilterBarProps {
   onApply: (next: RoomFilterParams) => void;
   onReset: () => void;
 }
+
+const GUEST_OPTIONS = [
+  { value: "", label: "Semua" },
+  { value: "1", label: "1 Tamu" },
+  { value: "2", label: "2 Tamu" },
+  { value: "3", label: "3 Tamu" },
+  { value: "4", label: "4 Tamu" },
+];
 
 const PRICE_OPTIONS = [
   { label: "Semua", value: "" },
@@ -289,18 +298,13 @@ export function RoomFilterBar({ filters, onApply, onReset }: RoomFilterBarProps)
                   <label htmlFor="m-filter-guests" className="block text-xs font-medium text-[#525252]">
                     Tamu
                   </label>
-                  <select
+                  <CompactSelect
                     id="m-filter-guests"
                     value={guests}
-                    onChange={(e) => setGuests(e.target.value)}
-                    className={cn(SELECT_CLASS, "tabular-nums")}
-                  >
-                    <option value="">Semua</option>
-                    <option value="1">1 Tamu</option>
-                    <option value="2">2 Tamu</option>
-                    <option value="3">3 Tamu</option>
-                    <option value="4">4 Tamu</option>
-                  </select>
+                    options={GUEST_OPTIONS}
+                    onChange={setGuests}
+                    ariaLabel="Tamu"
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -396,18 +400,13 @@ export function RoomFilterBar({ filters, onApply, onReset }: RoomFilterBarProps)
             <label htmlFor="filter-guests" className="block text-xs font-medium text-[#525252]">
               Tamu
             </label>
-            <select
+            <CompactSelect
               id="filter-guests"
               value={guests}
-              onChange={(e) => setGuests(e.target.value)}
-              className={cn(SELECT_CLASS, "tabular-nums")}
-            >
-              <option value="">Semua</option>
-              <option value="1">1 Tamu</option>
-              <option value="2">2 Tamu</option>
-              <option value="3">3 Tamu</option>
-              <option value="4">4 Tamu</option>
-            </select>
+              options={GUEST_OPTIONS}
+              onChange={setGuests}
+              ariaLabel="Tamu"
+            />
           </div>
 
           <div className="col-span-2 space-y-1.5">

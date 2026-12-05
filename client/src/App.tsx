@@ -13,6 +13,7 @@ import { AdminSettingsPage } from "@/pages/admin/AdminSettingsPage";
 import { HomePage } from "@/pages/guest/HomePage";
 import { RoomsPage } from "@/pages/guest/RoomsPage";
 import { RoomDetailPage } from "@/pages/guest/RoomDetailPage";
+import { AboutPage } from "@/pages/guest/AboutPage";
 import { CheckoutPage } from "@/pages/guest/CheckoutPage";
 import { MyReservationsPage } from "@/pages/guest/MyReservationsPage";
 import { InvoicePage } from "@/pages/guest/InvoicePage";
@@ -40,6 +41,7 @@ export function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/rooms" element={<RoomsPage />} />
         <Route path="/rooms/:id" element={<RoomDetailPage />} />
+        <Route path="/about" element={<AboutPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route element={<ProtectedRoute />}>

@@ -7,6 +7,7 @@ import { FacilityIcon, RoomCard } from "@/components/rooms/RoomCard";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSkeleton } from "@/components/common/LoadingSkeleton";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { CompactSelect } from "@/components/ui/compact-select";
 import { Input } from "@/components/ui/input";
 import { addDaysToDateInput, diffNights, toDateInputValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -38,8 +39,12 @@ const FALLBACK_FACILITIES: Facility[] = [
   { id: 8, name: "Lemari", icon: "archive" },
 ];
 
-const SELECT_CLASS =
-  "flex h-11 lg:h-10 w-full rounded-[8px] border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-sm text-[#0A0A0A] transition-colors duration-150 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20";
+const HERO_GUEST_OPTIONS = [
+  { value: "1", label: "1 Tamu" },
+  { value: "2", label: "2 Tamu" },
+  { value: "3", label: "3 Tamu" },
+  { value: "4", label: "4 Tamu" },
+];
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -120,30 +125,29 @@ export function HomePage() {
       {/* Hero Section */}
       <section
         aria-label="Hero"
-        className="relative overflow-hidden rounded-[12px] border border-[#E5E7EB] bg-[#0A0A0A]"
+        className="relative z-20 rounded-[12px] border border-[#E5E7EB] bg-[#0A0A0A]"
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
         onFocus={() => setIsPaused(true)}
         onBlur={() => setIsPaused(false)}
       >
         <div className="relative min-h-[420px] sm:min-h-[460px] lg:min-h-[500px] w-full">
-          {HERO_SLIDES.map((slide, idx) => (
-            <img
-              key={slide.src}
-              src={slide.src}
-              alt={slide.alt}
-              className={cn(
-                "hero-slide h-full w-full object-cover",
-                idx === slideIndex ? "is-active" : "",
-              )}
-            />
-          ))}
+          <div className="absolute inset-0 overflow-hidden rounded-[12px]" aria-hidden="true">
+            {HERO_SLIDES.map((slide, idx) => (
+              <img
+                key={slide.src}
+                src={slide.src}
+                alt={slide.alt}
+                className={cn(
+                  "hero-slide h-full w-full object-cover",
+                  idx === slideIndex ? "is-active" : "",
+                )}
+              />
+            ))}
 
-          {/* Solid Flat Scrim (Zero Gradients) */}
-          <div
-            className="absolute inset-0 bg-[#0A0A0A]/45"
-            aria-hidden="true"
-          />
+            {/* Solid Flat Scrim (Zero Gradients) */}
+            <div className="absolute inset-0 bg-[#0A0A0A]/45" />
+          </div>
 
           <div className="relative z-10 flex min-h-[420px] sm:min-h-[460px] lg:min-h-[500px] flex-col justify-between p-5 sm:p-8 lg:p-10">
             <div className="max-w-xl space-y-2 pt-2 sm:pt-4">
@@ -157,13 +161,13 @@ export function HomePage() {
 
             <form
               onSubmit={handleSearch}
-              className="mt-6 w-full rounded-[12px] border border-[#E5E7EB] bg-[#FFFFFF] p-4 sm:p-5"
+              className="mt-6 w-full rounded-[12px] border border-[#FFFFFF]/60 bg-[#FFFFFF]/65 p-3.5 backdrop-blur-md sm:p-5 lg:border-[#E5E7EB] lg:bg-[#FFFFFF] lg:backdrop-blur-none"
             >
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
-                <div className="space-y-1.5 lg:col-span-3">
+              <div className="grid grid-cols-2 items-end gap-2.5 sm:gap-3 lg:grid-cols-12">
+                <div className="min-w-0 space-y-1.5 lg:col-span-3">
                   <label
                     htmlFor="hero-checkin"
-                    className="block text-xs font-medium text-[#525252]"
+                    className="block text-xs font-semibold text-[#0A0A0A] lg:font-medium lg:text-[#525252]"
                   >
                     Check-in
                   </label>
@@ -173,13 +177,14 @@ export function HomePage() {
                     min={today}
                     value={checkIn}
                     onChange={(e) => handleCheckInChange(e.target.value)}
+                    className="border-[#FFFFFF]/70 bg-[#FFFFFF]/75 px-2.5 text-xs sm:px-3 sm:text-sm lg:border-[#E5E7EB] lg:bg-[#FFFFFF]"
                   />
                 </div>
 
-                <div className="space-y-1.5 lg:col-span-3">
+                <div className="min-w-0 space-y-1.5 lg:col-span-3">
                   <label
                     htmlFor="hero-checkout"
-                    className="block text-xs font-medium text-[#525252]"
+                    className="block text-xs font-semibold text-[#0A0A0A] lg:font-medium lg:text-[#525252]"
                   >
                     Check-out
                   </label>
@@ -189,30 +194,28 @@ export function HomePage() {
                     min={checkIn ? addDaysToDateInput(checkIn, 1) : today}
                     value={checkOut}
                     onChange={(e) => handleCheckOutChange(e.target.value)}
+                    className="border-[#FFFFFF]/70 bg-[#FFFFFF]/75 px-2.5 text-xs sm:px-3 sm:text-sm lg:border-[#E5E7EB] lg:bg-[#FFFFFF]"
                   />
                 </div>
 
-                <div className="space-y-1.5 lg:col-span-3">
+                <div className="min-w-0 space-y-1.5 lg:col-span-3">
                   <label
                     htmlFor="hero-guests"
-                    className="block text-xs font-medium text-[#525252]"
+                    className="block text-xs font-semibold text-[#0A0A0A] lg:font-medium lg:text-[#525252]"
                   >
                     Tamu
                   </label>
-                  <select
+                  <CompactSelect
                     id="hero-guests"
                     value={guests}
-                    onChange={(e) => setGuests(e.target.value)}
-                    className={cn(SELECT_CLASS, "tabular-nums")}
-                  >
-                    <option value="1">1 Tamu</option>
-                    <option value="2">2 Tamu</option>
-                    <option value="3">3 Tamu</option>
-                    <option value="4">4 Tamu</option>
-                  </select>
+                    options={HERO_GUEST_OPTIONS}
+                    onChange={setGuests}
+                    ariaLabel="Tamu"
+                    className="border-[#FFFFFF]/70 bg-[#FFFFFF]/75 lg:border-[#E5E7EB] lg:bg-[#FFFFFF]"
+                  />
                 </div>
 
-                <div className="lg:col-span-3">
+                <div className="min-w-0 lg:col-span-3">
                   <Button type="submit" className="w-full">
                     Cari
                   </Button>

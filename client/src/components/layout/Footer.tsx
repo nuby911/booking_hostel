@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { api } from "@/lib/api";
@@ -48,7 +49,15 @@ export function Footer() {
           </div>
         </div>
 
-        <p className="text-xs text-[#525252] shrink-0">© 2026 HOSTELIA</p>
+        <div className="flex shrink-0 items-center gap-4 text-xs text-[#525252]">
+          <Link
+            to="/about"
+            className="font-medium text-[#2563EB] hover:text-[#1D4ED8]"
+          >
+            Tentang
+          </Link>
+          <span>© 2026 HOSTELIA</span>
+        </div>
       </div>
     </footer>
   );

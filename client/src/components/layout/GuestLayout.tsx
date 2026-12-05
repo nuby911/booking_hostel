@@ -6,6 +6,10 @@ import { Footer } from "@/components/layout/Footer";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { cn } from "@/lib/utils";
 
+export interface GuestOutletContext {
+  openAi: () => void;
+}
+
 export interface GuestLayoutProps {
   children?: ReactNode;
 }
@@ -23,7 +27,9 @@ export function GuestLayout({ children }: GuestLayoutProps) {
       )}
     >
       <GuestNavbar />
-      <main className="flex-1">{children ?? <Outlet />}</main>
+      <main className="flex-1">
+        {children ?? <Outlet context={{ openAi: () => setAiOpen(true) } satisfies GuestOutletContext} />}
+      </main>
       <Footer />
       <MobileBottomNav aiOpen={aiOpen} onOpenAi={() => setAiOpen(true)} />
       <AIChatWidget open={aiOpen} onOpenChange={setAiOpen} />

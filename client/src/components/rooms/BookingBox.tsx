@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { SkeletonBox } from "@/components/common/LoadingSkeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { CompactSelect } from "@/components/ui/compact-select";
 import { Input } from "@/components/ui/input";
 import {
   addDaysToDateInput,
@@ -25,9 +26,6 @@ export interface BookingBoxProps {
   initialCheckOut?: string;
   initialGuests?: number;
 }
-
-const SELECT_CLASS =
-  "flex h-11 lg:h-10 w-full rounded-[8px] border border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 text-sm text-[#0A0A0A] transition-colors duration-150 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20";
 
 export function BookingBox({
   room,
@@ -158,6 +156,14 @@ export function BookingBox({
     }
   };
 
+  const guestOptions = Array.from(
+    { length: Math.max(1, room.capacity) },
+    (_, idx) => {
+      const count = String(idx + 1);
+      return { value: count, label: `${count} Tamu` };
+    },
+  );
+
   const renderControls = (idPrefix: string) => (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
@@ -200,21 +206,13 @@ export function BookingBox({
         >
           Tamu
         </label>
-        <select
+        <CompactSelect
           id={`${idPrefix}-guests`}
-          value={guests}
-          onChange={(e) => handleGuestsChange(Number(e.target.value))}
-          className={cn(SELECT_CLASS, "tabular-nums")}
-        >
-          {Array.from({ length: room.capacity }).map((_, idx) => {
-            const count = idx + 1;
-            return (
-              <option key={count} value={count}>
-                {count} Tamu
-              </option>
-            );
-          })}
-        </select>
+          value={String(guests)}
+          options={guestOptions}
+          onChange={(val) => handleGuestsChange(Number(val))}
+          ariaLabel="Tamu"
+        />
       </div>
 
       <div className="space-y-1.5">

@@ -59,6 +59,17 @@ export function GuestNavbar() {
           >
             Riwayat
           </NavLink>
+          <NavLink
+            to="/about"
+            className={({ isActive }) =>
+              cn(
+                "text-sm font-medium transition-colors duration-150 px-2 py-1 rounded-[6px] focus-visible:outline-2 focus-visible:outline-[#2563EB] focus-visible:outline-offset-2",
+                isActive ? "text-[#2563EB] font-semibold" : "text-[#525252] hover:text-[#0A0A0A]",
+              )
+            }
+          >
+            Tentang
+          </NavLink>
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
