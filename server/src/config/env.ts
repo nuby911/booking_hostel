@@ -110,6 +110,6 @@ export const env: Env = parseEnv();
 export function getClientOrigins(clientUrl: string = env.CLIENT_URL): string[] {
   return clientUrl
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 }
