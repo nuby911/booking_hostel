@@ -1,8 +1,6 @@
 import { env } from "./config/env";
 import { disconnectPrisma } from "./config/prisma";
-import { createApp } from "./app";
-
-const app = createApp();
+import app from "./app";
 
 if (!process.env.VERCEL) {
   const server = app.listen(env.PORT, () => {

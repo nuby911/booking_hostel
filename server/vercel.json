@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
+    "src/app.ts": {
+      "includeFiles": "node_modules/.prisma/client/**/*"
+    },
     "src/index.ts": {
       "includeFiles": "node_modules/.prisma/client/**/*"
     }
