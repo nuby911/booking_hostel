@@ -544,4 +544,54 @@ describe("Reservations & Payments API (Tahap 3)", () => {
     });
     expect(sentEmails).toHaveLength(2);
   });
+
+  it("returns 200 for Midtrans dashboard GET/empty-POST pings and signed payment_notif_test_* probes without DB lookup", async () => {
+    const getRes = await request(app).get("/api/payments/webhook").expect(200);
+    expect(getRes.body.success).toBe(true);
+
+    const emptyPostRes = await request(app)
+      .post("/api/payments/webhook")
+      .send({})
+      .expect(200);
+    expect(emptyPostRes.body.success).toBe(true);
+
+    const testOrderId = "payment_notif_test_1712489000";
+    const statusCode = "200";
+    const grossAmount = "150000.00";
+
+    // Invalid signature on test order still rejected with 403
+    await request(app)
+      .post("/api/payments/webhook")
+      .send({
+        order_id: testOrderId,
+        status_code: statusCode,
+        gross_amount: grossAmount,
+        signature_key: "invalid-signature",
+        transaction_status: "settlement",
+      })
+      .expect(403);
+
+    // Valid signature on payment_notif_test_* returns 200 without DB row or email
+    const validSig = computeMidtransSignature(
+      testOrderId,
+      statusCode,
+      grossAmount,
+      TEST_SERVER_KEY
+    );
+    const probeRes = await request(app)
+      .post("/api/payments/webhook")
+      .send({
+        order_id: testOrderId,
+        status_code: statusCode,
+        gross_amount: grossAmount,
+        signature_key: validSig,
+        transaction_status: "settlement",
+        payment_type: "bank_transfer",
+      })
+      .expect(200);
+
+    expect(probeRes.body.success).toBe(true);
+    expect(probeRes.body.data.orderId).toBe(testOrderId);
+    expect(sentEmails).toHaveLength(0);
+  });
 });

@@ -163,6 +163,20 @@ export class PaymentsService {
       throw new AppError(403, "Signature notifikasi tidak valid");
     }
 
+    // Midtrans Sandbox Dashboard sends signed "payment_notif_test_*" probes when saving Notification URL
+    if (/^payment_notif_test_/i.test(payload.order_id)) {
+      return {
+        orderId: payload.order_id,
+        bookingCode: "TEST-NOTIFICATION",
+        paymentStatus: "pending",
+        reservationStatus: "pending_payment",
+        paymentMethod: payload.payment_type ?? null,
+        transactionId: payload.transaction_id ?? null,
+        paidAt: null,
+        idempotent: true,
+      };
+    }
+
     const payment = await this.prisma.payment.findUnique({
       where: { orderId: payload.order_id },
       include: {
