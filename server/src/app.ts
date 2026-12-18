@@ -68,6 +68,19 @@ export function createApp(
     },
   });
 
+  app.get("/", (_req: Request, res: Response) => {
+    sendSuccess(
+      res,
+      {
+        status: "ok",
+        service: "hostelia-api",
+        health: "/api/health",
+      },
+      "HOSTELIA API",
+      200
+    );
+  });
+
   app.get("/api/health", (_req: Request, res: Response) => {
     sendSuccess(
       res,

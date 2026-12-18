@@ -4,33 +4,37 @@ import { createApp } from "./app";
 
 const app = createApp();
 
-const server = app.listen(env.PORT, () => {
-  console.log(`HOSTELIA API server listening on port ${env.PORT}`);
-});
-
-let isShuttingDown = false;
-
-async function shutdown(signal: string): Promise<void> {
-  if (isShuttingDown) {
-    return;
-  }
-  isShuttingDown = true;
-  console.log(`Received ${signal}, shutting down gracefully...`);
-
-  await new Promise<void>((resolve) => {
-    server.close(() => {
-      resolve();
-    });
+if (!process.env.VERCEL) {
+  const server = app.listen(env.PORT, () => {
+    console.log(`HOSTELIA API server listening on port ${env.PORT}`);
   });
 
-  await disconnectPrisma();
-  process.exit(0);
+  let isShuttingDown = false;
+
+  const shutdown = async (signal: string): Promise<void> => {
+    if (isShuttingDown) {
+      return;
+    }
+    isShuttingDown = true;
+    console.log(`Received ${signal}, shutting down gracefully...`);
+
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        resolve();
+      });
+    });
+
+    await disconnectPrisma();
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => {
+    void shutdown("SIGINT");
+  });
+
+  process.on("SIGTERM", () => {
+    void shutdown("SIGTERM");
+  });
 }
 
-process.on("SIGINT", () => {
-  void shutdown("SIGINT");
-});
-
-process.on("SIGTERM", () => {
-  void shutdown("SIGTERM");
-});
+export default app;

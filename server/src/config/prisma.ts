@@ -1,17 +1,19 @@
 import { PrismaClient } from "@prisma/client";
 
-let prismaInstance: PrismaClient | null = null;
+const globalForPrisma = globalThis as unknown as {
+  hosteliaPrisma?: PrismaClient;
+};
 
 export function getPrisma(): PrismaClient {
-  if (!prismaInstance) {
-    prismaInstance = new PrismaClient();
+  if (!globalForPrisma.hosteliaPrisma) {
+    globalForPrisma.hosteliaPrisma = new PrismaClient();
   }
-  return prismaInstance;
+  return globalForPrisma.hosteliaPrisma;
 }
 
 export async function disconnectPrisma(): Promise<void> {
-  if (prismaInstance) {
-    await prismaInstance.$disconnect();
-    prismaInstance = null;
+  if (globalForPrisma.hosteliaPrisma) {
+    await globalForPrisma.hosteliaPrisma.$disconnect();
+    globalForPrisma.hosteliaPrisma = undefined;
   }
 }
