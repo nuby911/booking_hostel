@@ -161,13 +161,13 @@ export function HomePage() {
 
             <form
               onSubmit={handleSearch}
-              className="mt-6 w-full rounded-[12px] border border-[#FFFFFF]/60 bg-[#FFFFFF]/65 p-3.5 backdrop-blur-md sm:p-5 lg:border-[#E5E7EB] lg:bg-[#FFFFFF] lg:backdrop-blur-none"
+              className="mt-6 w-full rounded-[12px] border border-[#FFFFFF]/30 bg-[#FFFFFF]/20 p-3.5 backdrop-blur-md sm:p-5"
             >
               <div className="grid grid-cols-2 items-end gap-2.5 sm:gap-3 lg:grid-cols-12">
                 <div className="min-w-0 space-y-1.5 lg:col-span-3">
                   <label
                     htmlFor="hero-checkin"
-                    className="block text-xs font-semibold text-[#0A0A0A] lg:font-medium lg:text-[#525252]"
+                    className="block text-xs font-semibold text-[#FFFFFF]"
                   >
                     Check-in
                   </label>
@@ -177,14 +177,14 @@ export function HomePage() {
                     min={today}
                     value={checkIn}
                     onChange={(e) => handleCheckInChange(e.target.value)}
-                    className="border-[#FFFFFF]/70 bg-[#FFFFFF]/75 px-2.5 text-xs sm:px-3 sm:text-sm lg:border-[#E5E7EB] lg:bg-[#FFFFFF]"
+                    className="border-[#FFFFFF]/40 bg-[#FFFFFF]/70 px-2.5 text-xs sm:px-3 sm:text-sm"
                   />
                 </div>
 
                 <div className="min-w-0 space-y-1.5 lg:col-span-3">
                   <label
                     htmlFor="hero-checkout"
-                    className="block text-xs font-semibold text-[#0A0A0A] lg:font-medium lg:text-[#525252]"
+                    className="block text-xs font-semibold text-[#FFFFFF]"
                   >
                     Check-out
                   </label>
@@ -194,14 +194,14 @@ export function HomePage() {
                     min={checkIn ? addDaysToDateInput(checkIn, 1) : today}
                     value={checkOut}
                     onChange={(e) => handleCheckOutChange(e.target.value)}
-                    className="border-[#FFFFFF]/70 bg-[#FFFFFF]/75 px-2.5 text-xs sm:px-3 sm:text-sm lg:border-[#E5E7EB] lg:bg-[#FFFFFF]"
+                    className="border-[#FFFFFF]/40 bg-[#FFFFFF]/70 px-2.5 text-xs sm:px-3 sm:text-sm"
                   />
                 </div>
 
                 <div className="min-w-0 space-y-1.5 lg:col-span-3">
                   <label
                     htmlFor="hero-guests"
-                    className="block text-xs font-semibold text-[#0A0A0A] lg:font-medium lg:text-[#525252]"
+                    className="block text-xs font-semibold text-[#FFFFFF]"
                   >
                     Tamu
                   </label>
@@ -211,7 +211,7 @@ export function HomePage() {
                     options={HERO_GUEST_OPTIONS}
                     onChange={setGuests}
                     ariaLabel="Tamu"
-                    className="border-[#FFFFFF]/70 bg-[#FFFFFF]/75 lg:border-[#E5E7EB] lg:bg-[#FFFFFF]"
+                    className="border-[#FFFFFF]/40 bg-[#FFFFFF]/70"
                   />
                 </div>
 
