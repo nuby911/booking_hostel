@@ -3,6 +3,11 @@ import type {
   PrismaClient,
   ReservationStatus,
 } from "@prisma/client";
+import {
+  createEmailGateway,
+  sendReservationETicketEmail,
+  type EmailGateway,
+} from "../../config/email";
 import type { MidtransGateway } from "../../config/midtrans";
 import type { AuthUser } from "../../middlewares/auth.middleware";
 import { AppError } from "../../middlewares/error.middleware";
@@ -56,6 +61,11 @@ export interface ReservationItemDto {
   createdAt: string;
   room: ReservationRoomSummaryDto;
   latestPayment: PaymentSummaryDto | null;
+  review: {
+    id: number;
+    rating: number;
+    comment: string | null;
+  } | null;
 }
 
 export interface ReservationDetailDto {
@@ -203,7 +213,8 @@ function mapReservationCore(r: {
 export class ReservationsService {
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly midtrans: MidtransGateway
+    private readonly midtrans: MidtransGateway,
+    private readonly emailGateway: EmailGateway = createEmailGateway()
   ) {}
 
   private async expirePendingForFilter(
@@ -455,6 +466,26 @@ export class ReservationsService {
       orderBy: { createdAt: "desc" },
     });
 
+    const reservationIds = rows.map((r) => r.id);
+    const reviews =
+      reservationIds.length > 0
+        ? await this.prisma.review.findMany({
+            where: { reservationId: { in: reservationIds } },
+            select: {
+              id: true,
+              reservationId: true,
+              rating: true,
+              comment: true,
+            },
+          })
+        : [];
+    const reviewByReservationId = new Map(
+      reviews.map((rev) => [
+        rev.reservationId,
+        { id: rev.id, rating: rev.rating, comment: rev.comment },
+      ])
+    );
+
     return rows.map((r) => {
       const sortedPayments = sortPaymentsDesc(r.payments);
       const latest = sortedPayments[0] ? mapPayment(sortedPayments[0]) : null;
@@ -470,6 +501,7 @@ export class ReservationsService {
           primaryImage: pickPrimaryImage(r.room.images),
         },
         latestPayment: latest,
+        review: reviewByReservationId.get(r.id) ?? null,
       };
     });
   }
@@ -681,5 +713,55 @@ export class ReservationsService {
     });
 
     return mapPayment(created);
+  }
+
+  async resendETicketEmail(
+    bookingCode: string,
+    actor: AuthUser
+  ): Promise<{ sentTo: string; delivered: boolean; provider: string }> {
+    const reservation = await this.prisma.reservation.findUnique({
+      where: { bookingCode },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+      },
+    });
+
+    if (!reservation) {
+      throw new AppError(404, "Reservasi tidak ditemukan");
+    }
+
+    if (reservation.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Anda tidak memiliki akses ke reservasi ini");
+    }
+
+    const paidStatuses: ReservationStatus[] = [
+      "confirmed",
+      "checked_in",
+      "completed",
+    ];
+    if (!paidStatuses.includes(reservation.status)) {
+      throw new AppError(
+        400,
+        "E-tiket hanya dapat dikirim untuk reservasi yang sudah lunas"
+      );
+    }
+
+    const sent = await sendReservationETicketEmail(
+      this.prisma,
+      this.emailGateway,
+      reservation.id
+    );
+
+    if (!sent) {
+      throw new AppError(500, "Gagal menyiapkan data e-tiket");
+    }
+
+    return {
+      sentTo: sent.sentTo,
+      delivered: sent.result.delivered,
+      provider: sent.result.provider,
+    };
   }
 }

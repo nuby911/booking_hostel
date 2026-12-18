@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Droplets,
   Laptop,
+  Star,
   Sun,
   Tv,
   Users,
@@ -197,6 +198,17 @@ export function RoomCard({ room, searchContext, className }: RoomCardProps) {
               <Users className="h-3.5 w-3.5 text-[#525252]" aria-hidden="true" />
               <span>{room.capacity} Tamu</span>
             </span>
+
+            {room.reviewCount && room.reviewCount > 0 && room.averageRating != null ? (
+              <span className="inline-flex items-center gap-1 rounded-[6px] border border-[#E5E7EB] bg-[#FFFFFF] px-2 py-1 font-medium text-[#0A0A0A] tabular-nums">
+                <Star
+                  className="h-3.5 w-3.5 fill-[#F59E0B] text-[#F59E0B]"
+                  aria-hidden="true"
+                />
+                <span>{room.averageRating.toFixed(1)}</span>
+                <span className="text-[#525252]">({room.reviewCount})</span>
+              </span>
+            ) : null}
 
             {visibleFacilities.map((facility) => (
               <span

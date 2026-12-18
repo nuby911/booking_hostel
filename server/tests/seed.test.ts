@@ -23,6 +23,7 @@ describe("Seed Data & Idempotency (runSeed)", () => {
       rooms: 6,
       faqs: 8,
       reservations: 9,
+      reviews: 3,
     });
 
     // 1. Users: 1 admin + 2 guests, bcrypt hashes match expected seed passwords
@@ -122,6 +123,8 @@ describe("Seed Data & Idempotency (runSeed)", () => {
     const faqIdsBefore = store.hostelFaqs.map((f) => f.id);
     const reservationIdsBefore = store.reservations.map((r) => r.id);
     const paymentIdsBefore = store.payments.map((p) => p.id);
+    const reviewIdsBefore = store.reviews.map((r) => r.id);
+    expect(store.reviews).toHaveLength(3);
 
     // Run seed a second time
     const secondSummary = await runSeed(mockPrisma, undefined, fixedNow);
@@ -137,6 +140,7 @@ describe("Seed Data & Idempotency (runSeed)", () => {
     expect(store.hostelFaqs).toHaveLength(8);
     expect(store.reservations).toHaveLength(9);
     expect(store.payments).toHaveLength(9);
+    expect(store.reviews).toHaveLength(3);
 
     expect(store.users.map((u) => u.id)).toEqual(userIdsBefore);
     expect(store.rooms.map((r) => r.id)).toEqual(roomIdsBefore);
@@ -144,5 +148,6 @@ describe("Seed Data & Idempotency (runSeed)", () => {
     expect(store.hostelFaqs.map((f) => f.id)).toEqual(faqIdsBefore);
     expect(store.reservations.map((r) => r.id)).toEqual(reservationIdsBefore);
     expect(store.payments.map((p) => p.id)).toEqual(paymentIdsBefore);
+    expect(store.reviews.map((r) => r.id)).toEqual(reviewIdsBefore);
   });
 });

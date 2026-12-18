@@ -5,6 +5,7 @@ import type {
   AdminPaymentItem,
   AdminReportData,
   AdminReservationItem,
+  AdminReviewItem,
   AdminRoomImage,
   AdminRoomItem,
   Facility,
@@ -367,5 +368,53 @@ export function useAdminReports(range: { from?: string; to?: string }) {
           },
         })
       ).data,
+  });
+}
+
+// ==================== REVIEWS ====================
+export function useAdminReviews() {
+  return useQuery({
+    queryKey: ["admin", "reviews"],
+    queryFn: async () =>
+      (await api.get<AdminReviewItem[]>("/admin/reviews")).data,
+  });
+}
+
+export function useToggleReviewVisibility() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      isVisible,
+    }: {
+      id: number;
+      isVisible: boolean;
+    }) =>
+      (
+        await api.patch<{ id: number; isVisible: boolean }>(
+          `/admin/reviews/${id}/visibility`,
+          { isVisible },
+        )
+      ).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "reviews"] });
+      qc.invalidateQueries({ queryKey: ["room-reviews"] });
+      qc.invalidateQueries({ queryKey: ["rooms"] });
+      qc.invalidateQueries({ queryKey: ["room"] });
+    },
+  });
+}
+
+export function useDeleteReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) =>
+      (await api.delete<{ id: number }>(`/admin/reviews/${id}`)).data,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin", "reviews"] });
+      qc.invalidateQueries({ queryKey: ["room-reviews"] });
+      qc.invalidateQueries({ queryKey: ["rooms"] });
+      qc.invalidateQueries({ queryKey: ["room"] });
+    },
   });
 }

@@ -64,6 +64,38 @@ export const updateMeSchema = z
     message: "Minimal satu field (name atau phone) harus diisi",
   });
 
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string({ required_error: "Email wajib diisi" })
+    .trim()
+    .toLowerCase()
+    .email("Format email tidak valid")
+    .max(120, "Email maksimal 120 karakter"),
+});
+
+export const verifyResetTokenQuerySchema = z.object({
+  token: z
+    .string({ required_error: "Token wajib diisi" })
+    .trim()
+    .min(16, "Token tidak valid")
+    .max(128, "Token tidak valid"),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z
+    .string({ required_error: "Token wajib diisi" })
+    .trim()
+    .min(16, "Token tidak valid")
+    .max(128, "Token tidak valid"),
+  newPassword: z
+    .string({ required_error: "Password baru wajib diisi" })
+    .min(6, "Password minimal 6 karakter")
+    .max(100, "Password maksimal 100 karakter"),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UpdateMeInput = z.infer<typeof updateMeSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type VerifyResetTokenQuery = z.infer<typeof verifyResetTokenQuerySchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

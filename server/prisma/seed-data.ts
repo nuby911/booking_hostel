@@ -276,6 +276,26 @@ export interface SeedPrismaClient {
       };
     }) => Promise<unknown>;
   };
+  review: {
+    upsert: (args: {
+      where: { reservationId: number };
+      update: {
+        userId: number;
+        roomId: number;
+        rating: number;
+        comment: string | null;
+        isVisible: boolean;
+      };
+      create: {
+        reservationId: number;
+        userId: number;
+        roomId: number;
+        rating: number;
+        comment: string | null;
+        isVisible: boolean;
+      };
+    }) => Promise<unknown>;
+  };
 }
 
 export const SEED_USERS: SeedUserInput[] = [
@@ -616,6 +636,31 @@ export const SEED_HOSTEL_FAQS: SeedHostelFaqInput[] = [
       "Setiap tamu wajib menunjukkan kartu identitas resmi yang masih berlaku (KTP, SIM, atau Paspor) saat proses check-in di resepsionis.",
     isActive: true,
     sortOrder: 8,
+  },
+];
+
+export const SEED_REVIEWS: Array<{
+  bookingCode: string;
+  rating: number;
+  comment: string;
+}> = [
+  {
+    bookingCode: "HST-20260915-A101",
+    rating: 5,
+    comment:
+      "Kamar sangat bersih, Wi-Fi kencang untuk kerja, dan suasana tenang.",
+  },
+  {
+    bookingCode: "HST-20261002-B201",
+    rating: 5,
+    comment:
+      "Check-in mudah, kasur nyaman, kamar mandi dalam bersih dan air hangat lancar.",
+  },
+  {
+    bookingCode: "HST-20261105-D302",
+    rating: 4,
+    comment:
+      "Ruangan luas cocok untuk keluarga, lokasi strategis dekat pusat kota.",
   },
 ];
 
@@ -1071,6 +1116,10 @@ export async function runSeed(
 
   // 6. Upsert Historical Reservations & Payments
   const reservations = buildSeedReservations(now);
+  const reservationMetaByCode = new Map<
+    string,
+    { id: number; userId: number; roomId: number }
+  >();
   for (const item of reservations) {
     const userId = userIdsByEmail.get(item.userEmail);
     const roomId = roomIdsByNumber.get(item.roomNumber);
@@ -1146,6 +1195,41 @@ export async function runSeed(
         paidAt: item.payment.paidAt,
       },
     });
+
+    reservationMetaByCode.set(item.bookingCode, {
+      id: reservation.id,
+      userId,
+      roomId,
+    });
+  }
+
+  // 7. Upsert Verified Guest Reviews (leave HST-20261018-C301 unreviewed for live demo)
+  for (const seedReview of SEED_REVIEWS) {
+    const meta = reservationMetaByCode.get(seedReview.bookingCode);
+    if (!meta) {
+      throw new Error(
+        `Missing reservation reference for seed review ${seedReview.bookingCode}`
+      );
+    }
+
+    await prisma.review.upsert({
+      where: { reservationId: meta.id },
+      update: {
+        userId: meta.userId,
+        roomId: meta.roomId,
+        rating: seedReview.rating,
+        comment: seedReview.comment,
+        isVisible: true,
+      },
+      create: {
+        reservationId: meta.id,
+        userId: meta.userId,
+        roomId: meta.roomId,
+        rating: seedReview.rating,
+        comment: seedReview.comment,
+        isVisible: true,
+      },
+    });
   }
 
   return {
@@ -1154,5 +1238,6 @@ export async function runSeed(
     rooms: SEED_ROOMS.length,
     faqs: SEED_HOSTEL_FAQS.length,
     reservations: reservations.length,
+    reviews: SEED_REVIEWS.length,
   };
 }

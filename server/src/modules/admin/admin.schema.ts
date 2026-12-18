@@ -256,6 +256,10 @@ export const adminReportsQuerySchema = z
     }
   });
 
+export const toggleReviewVisibilitySchema = z.object({
+  isVisible: z.boolean({ required_error: "Status tampil wajib diisi" }),
+});
+
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;
 export type UpdateRoomInput = z.infer<typeof updateRoomSchema>;
 export type CreateFacilityInput = z.infer<typeof createFacilitySchema>;
@@ -267,3 +271,6 @@ export type CreateFaqInput = z.infer<typeof createFaqSchema>;
 export type UpdateFaqInput = z.infer<typeof updateFaqSchema>;
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 export type AdminReportsQuery = z.infer<typeof adminReportsQuerySchema>;
+export type ToggleReviewVisibilityInput = z.infer<
+  typeof toggleReviewVisibilitySchema
+>;

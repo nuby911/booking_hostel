@@ -56,6 +56,8 @@ export interface Room {
   images: RoomImage[];
   facilities: Facility[];
   available: boolean;
+  averageRating?: number | null;
+  reviewCount?: number;
 }
 
 export interface RoomDetail {
@@ -70,6 +72,8 @@ export interface RoomDetail {
   primaryImage: string | null;
   images: RoomImage[];
   facilities: Facility[];
+  averageRating?: number | null;
+  reviewCount?: number;
 }
 
 export interface RoomAvailability {
@@ -77,6 +81,19 @@ export interface RoomAvailability {
   totalNights: number;
   pricePerNight: number;
   totalPrice: number;
+}
+
+export interface RoomCalendarRange {
+  checkIn: string;
+  checkOut: string;
+}
+
+export interface RoomCalendar {
+  roomId: number;
+  roomStatus: RoomStatus;
+  month: string;
+  bookedDates: string[];
+  bookedRanges: RoomCalendarRange[];
 }
 
 export interface RoomFilterParams {
@@ -177,9 +194,16 @@ export interface ReservationCore {
   createdAt: string;
 }
 
+export interface ReservationReviewSummary {
+  id: number;
+  rating: number;
+  comment: string | null;
+}
+
 export interface ReservationItem extends ReservationCore {
   room: ReservationRoomSummary;
   latestPayment: PaymentSummary | null;
+  review?: ReservationReviewSummary | null;
 }
 
 export interface ReservationDetail {
@@ -389,4 +413,51 @@ export interface AiChatResponse {
 export interface AiSessionHistoryResponse {
   sessionToken: string;
   messages: ChatMessageItem[];
+}
+
+export interface RoomReviewItem {
+  id: number;
+  rating: number;
+  comment: string | null;
+  guestName: string;
+  createdAt: string;
+}
+
+export interface RoomReviewsResponse {
+  roomId: number;
+  averageRating: number | null;
+  reviewCount: number;
+  distribution: {
+    1: number;
+    2: number;
+    3: number;
+    4: number;
+    5: number;
+  };
+  reviews: RoomReviewItem[];
+}
+
+export interface CreateReviewPayload {
+  reservationId: number;
+  rating: number;
+  comment?: string;
+}
+
+export interface AdminReviewItem {
+  id: number;
+  rating: number;
+  comment: string | null;
+  isVisible: boolean;
+  createdAt: string;
+  guest: {
+    id: number;
+    name: string;
+    email: string;
+  };
+  room: {
+    id: number;
+    roomNumber: string;
+    name: string;
+  };
+  bookingCode: string;
 }

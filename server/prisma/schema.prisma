@@ -50,8 +50,10 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  reservations Reservation[]
-  chatSessions ChatSession[]
+  reservations        Reservation[]
+  chatSessions        ChatSession[]
+  passwordResetTokens PasswordResetToken[]
+  reviews             Review[]
 
   @@map("users")
 }
@@ -71,6 +73,7 @@ model Room {
   images       RoomImage[]
   facilities   RoomFacility[]
   reservations Reservation[]
+  reviews      Review[]
 
   @@index([status, capacity, pricePerNight])
   @@map("rooms")
@@ -137,6 +140,7 @@ model Reservation {
   user     User      @relation(fields: [userId], references: [id], onDelete: Restrict)
   room     Room      @relation(fields: [roomId], references: [id], onDelete: Restrict)
   payments Payment[]
+  review   Review?
 
   @@index([roomId, checkIn, checkOut])
   @@index([status, expiresAt])
@@ -223,4 +227,38 @@ model HostelFaq {
 
   @@index([isActive, sortOrder])
   @@map("hostel_faqs")
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@map("password_reset_tokens")
+}
+
+model Review {
+  id            Int      @id @default(autoincrement())
+  reservationId Int      @unique @map("reservation_id")
+  userId        Int      @map("user_id")
+  roomId        Int      @map("room_id")
+  rating        Int
+  comment       String?  @db.Text
+  isVisible     Boolean  @default(true) @map("is_visible")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  room        Room        @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, isVisible, createdAt])
+  @@index([userId])
+  @@map("reviews")
 }

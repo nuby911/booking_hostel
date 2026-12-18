@@ -186,6 +186,20 @@ export const roomAvailabilityQuerySchema = z
     }
   });
 
+const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export const roomCalendarQuerySchema = z.object({
+  month: z.preprocess(
+    emptyToUndefined,
+    z
+      .string({ invalid_type_error: "Format bulan harus YYYY-MM" })
+      .trim()
+      .regex(MONTH_REGEX, "Format bulan harus YYYY-MM")
+      .optional()
+  ),
+});
+
 export type ListRoomsQuery = z.infer<typeof listRoomsQuerySchema>;
 export type RoomIdParams = z.infer<typeof roomIdParamsSchema>;
 export type RoomAvailabilityQuery = z.infer<typeof roomAvailabilityQuerySchema>;
+export type RoomCalendarQuery = z.infer<typeof roomCalendarQuerySchema>;

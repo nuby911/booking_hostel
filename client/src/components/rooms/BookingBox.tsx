@@ -25,6 +25,10 @@ export interface BookingBoxProps {
   initialCheckIn?: string;
   initialCheckOut?: string;
   initialGuests?: number;
+  checkIn?: string;
+  checkOut?: string;
+  onCheckInChange?: (nextCheckIn: string) => void;
+  onCheckOutChange?: (nextCheckOut: string) => void;
 }
 
 export function BookingBox({
@@ -32,6 +36,10 @@ export function BookingBox({
   initialCheckIn,
   initialCheckOut,
   initialGuests,
+  checkIn: controlledCheckIn,
+  checkOut: controlledCheckOut,
+  onCheckInChange,
+  onCheckOutChange,
 }: BookingBoxProps) {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
@@ -49,27 +57,36 @@ export function BookingBox({
       ? Math.min(initialGuests, room.capacity)
       : 1;
 
-  const [checkIn, setCheckIn] = useState(defaultCheckIn);
-  const [checkOut, setCheckOut] = useState(defaultCheckOut);
+  const [internalCheckIn, setInternalCheckIn] = useState(defaultCheckIn);
+  const [internalCheckOut, setInternalCheckOut] = useState(defaultCheckOut);
   const [guests, setGuests] = useState(clampedInitialGuests);
   const [notes, setNotes] = useState("");
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const createReservation = useCreateReservation();
 
+  const checkIn = controlledCheckIn ?? internalCheckIn;
+  const checkOut = controlledCheckOut ?? internalCheckOut;
+
   useEffect(() => {
-    if (initialCheckIn) {
-      setCheckIn(initialCheckIn);
+    if (controlledCheckIn === undefined && initialCheckIn) {
+      setInternalCheckIn(initialCheckIn);
       if (initialCheckOut && diffNights(initialCheckIn, initialCheckOut) > 0) {
-        setCheckOut(initialCheckOut);
+        setInternalCheckOut(initialCheckOut);
       } else {
-        setCheckOut(addDaysToDateInput(initialCheckIn, 1));
+        setInternalCheckOut(addDaysToDateInput(initialCheckIn, 1));
       }
     }
     if (initialGuests && initialGuests >= 1) {
       setGuests(Math.min(initialGuests, room.capacity));
     }
-  }, [initialCheckIn, initialCheckOut, initialGuests, room.capacity]);
+  }, [
+    controlledCheckIn,
+    initialCheckIn,
+    initialCheckOut,
+    initialGuests,
+    room.capacity,
+  ]);
 
   const nights = diffNights(checkIn, checkOut);
   const hasValidRange = nights > 0;
@@ -82,15 +99,28 @@ export function BookingBox({
 
   const handleCheckInChange = (nextCheckIn: string) => {
     setBookingError(null);
-    setCheckIn(nextCheckIn);
+    if (onCheckInChange) {
+      onCheckInChange(nextCheckIn);
+    } else {
+      setInternalCheckIn(nextCheckIn);
+    }
     if (nextCheckIn && diffNights(nextCheckIn, checkOut) <= 0) {
-      setCheckOut(addDaysToDateInput(nextCheckIn, 1));
+      const nextOut = addDaysToDateInput(nextCheckIn, 1);
+      if (onCheckOutChange) {
+        onCheckOutChange(nextOut);
+      } else {
+        setInternalCheckOut(nextOut);
+      }
     }
   };
 
   const handleCheckOutChange = (nextCheckOut: string) => {
     setBookingError(null);
-    setCheckOut(nextCheckOut);
+    if (onCheckOutChange) {
+      onCheckOutChange(nextCheckOut);
+    } else {
+      setInternalCheckOut(nextCheckOut);
+    }
   };
 
   const handleGuestsChange = (nextGuests: number) => {

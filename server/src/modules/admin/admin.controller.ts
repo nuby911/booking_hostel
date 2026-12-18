@@ -10,6 +10,7 @@ import type {
   CreateFacilityInput,
   CreateFaqInput,
   CreateRoomInput,
+  ToggleReviewVisibilityInput,
   UpdateFacilityInput,
   UpdateFaqInput,
   UpdateRoomInput,
@@ -382,6 +383,55 @@ export class AdminController {
       const { query } = getValidated<unknown, AdminReportsQuery>(res);
       const data = await this.service.getReports(query ?? {});
       sendSuccess(res, data, "OK", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  // Reviews
+  listReviews = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const data = await this.service.listReviews();
+      sendSuccess(res, data, "OK", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  toggleReviewVisibility = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params, body } = getValidated<
+        ToggleReviewVisibilityInput,
+        unknown,
+        { id: number }
+      >(res);
+      const data = await this.service.toggleReviewVisibility(
+        params.id,
+        body.isVisible
+      );
+      sendSuccess(res, data, "Status ulasan diperbarui", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  deleteReview = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params } = getValidated<unknown, unknown, { id: number }>(res);
+      const data = await this.service.deleteReview(params.id);
+      sendSuccess(res, data, "Ulasan dihapus", 200);
     } catch (err) {
       next(err);
     }

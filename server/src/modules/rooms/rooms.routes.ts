@@ -5,6 +5,7 @@ import { RoomsController } from "./rooms.controller";
 import {
   listRoomsQuerySchema,
   roomAvailabilityQuerySchema,
+  roomCalendarQuerySchema,
   roomIdParamsSchema,
 } from "./rooms.schema";
 import { RoomsService } from "./rooms.service";
@@ -33,6 +34,15 @@ export function createRoomsRouter(prisma: PrismaClient): Router {
       query: roomAvailabilityQuerySchema,
     }),
     roomsController.availability
+  );
+
+  router.get(
+    "/:id/calendar",
+    validate({
+      params: roomIdParamsSchema,
+      query: roomCalendarQuerySchema,
+    }),
+    roomsController.calendar
   );
 
   return router;

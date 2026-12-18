@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { AlertCircle, ArrowLeft, Printer } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Mail, Printer } from "lucide-react";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { SkeletonBox } from "@/components/common/LoadingSkeleton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useReservationDetail } from "@/hooks/useReservations";
+import {
+  useResendETicketEmail,
+  useReservationDetail,
+} from "@/hooks/useReservations";
 import { ApiError } from "@/lib/api";
 import {
   formatDateId,
@@ -17,6 +21,11 @@ export function InvoicePage() {
   const { bookingCode } = useParams<{ bookingCode: string }>();
   const navigate = useNavigate();
   const { data, isLoading, isError, error } = useReservationDetail(bookingCode);
+  const resendEmail = useResendETicketEmail();
+  const [emailFeedback, setEmailFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   if (isLoading) {
     return (
@@ -61,10 +70,32 @@ export function InvoicePage() {
   const hostelEmail = hostelSettings?.email ?? "halo@hostelia.id";
   const checkinTime = hostelSettings?.checkinTime ?? "14:00";
   const checkoutTime = hostelSettings?.checkoutTime ?? "12:00";
+  const canSendEmail = ["confirmed", "checked_in", "completed"].includes(
+    reservation.status,
+  );
+
+  const handleSendEmail = async () => {
+    setEmailFeedback(null);
+    try {
+      const result = await resendEmail.mutateAsync(reservation.bookingCode);
+      setEmailFeedback({
+        type: "success",
+        text: result.delivered
+          ? `E-tiket dikirim ke ${result.sentTo}`
+          : `E-tiket dicatat untuk ${result.sentTo} (Mode Dev)`,
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : "Gagal mengirim e-tiket";
+      setEmailFeedback({ type: "error", text: message });
+    }
+  };
 
   return (
     <div className="mx-auto max-w-[780px] px-4 py-6 sm:px-6 sm:py-8">
-      <div className="no-print mb-5 flex items-center justify-between gap-3">
+      <div className="no-print mb-5 flex flex-wrap items-center justify-between gap-3">
         <Button
           type="button"
           variant="outline"
@@ -75,16 +106,49 @@ export function InvoicePage() {
           <span>Kembali</span>
         </Button>
 
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          onClick={() => window.print()}
-        >
-          <Printer className="h-4 w-4" aria-hidden="true" />
-          <span>Cetak</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          {canSendEmail ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              isLoading={resendEmail.isPending}
+              onClick={() => void handleSendEmail()}
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              <span>Kirim Email</span>
+            </Button>
+          ) : null}
+
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => window.print()}
+          >
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            <span>Cetak</span>
+          </Button>
+        </div>
       </div>
+
+      {emailFeedback ? (
+        <div
+          role={emailFeedback.type === "error" ? "alert" : "status"}
+          className={
+            emailFeedback.type === "error"
+              ? "no-print mb-4 flex items-center gap-2 rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm text-[#B91C1C]"
+              : "no-print mb-4 flex items-center gap-2 rounded-[8px] border border-[#BBF7D0] bg-[#F0FDF4] px-3.5 py-2.5 text-sm text-[#15803D]"
+          }
+        >
+          {emailFeedback.type === "error" ? (
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          )}
+          <span>{emailFeedback.text}</span>
+        </div>
+      ) : null}
 
       <Card className="print-invoice-card bg-[#FFFFFF] p-6 sm:p-10">
         {/* Header */}

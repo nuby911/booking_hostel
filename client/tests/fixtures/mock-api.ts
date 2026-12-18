@@ -166,6 +166,8 @@ export const MOCK_ROOMS: MockRoom[] = [
       MOCK_FACILITIES[7],
     ],
     available: true,
+    averageRating: 5,
+    reviewCount: 1,
   },
   {
     id: 4,
@@ -205,6 +207,8 @@ export const MOCK_ROOMS: MockRoom[] = [
       MOCK_FACILITIES[7],
     ],
     available: true,
+    averageRating: 5,
+    reviewCount: 1,
   },
   {
     id: 5,
@@ -456,6 +460,46 @@ export async function installMockApi(
       });
     }
 
+    const calMatch = /^\/api\/rooms\/(\d+)\/calendar$/.exec(pathname);
+    if (calMatch && method === "GET") {
+      const roomId = Number(calMatch[1]);
+      const room = MOCK_ROOMS.find((r) => r.id === roomId);
+      if (!room) {
+        return route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            message: "Kamar tidak ditemukan",
+          }),
+        });
+      }
+      const now = new Date();
+      const defaultMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+      const month = url.searchParams.get("month") || defaultMonth;
+      const bookedDates =
+        roomId === 3 ? [`${month}-15`, `${month}-16`] : [];
+      const bookedRanges =
+        roomId === 3
+          ? [{ checkIn: `${month}-15`, checkOut: `${month}-17` }]
+          : [];
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "OK",
+          data: {
+            roomId: room.id,
+            roomStatus: room.status,
+            month,
+            bookedDates,
+            bookedRanges,
+          },
+        }),
+      });
+    }
+
     const detailMatch = /^\/api\/rooms\/(\d+)$/.exec(pathname);
     if (detailMatch && method === "GET") {
       const roomId = Number(detailMatch[1]);
@@ -597,6 +641,162 @@ export async function installMockApi(
           success: true,
           message: "Profil diperbarui",
           data: state.currentUser,
+        }),
+      });
+    }
+
+    if (pathname === "/api/auth/forgot-password" && method === "POST") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "Jika email terdaftar, tautan reset password telah dikirim.",
+          data: {
+            devResetUrl: "/reset-password?token=valid-mock-token-123456",
+          },
+        }),
+      });
+    }
+
+    if (pathname === "/api/auth/reset-password/verify" && method === "GET") {
+      const token = url.searchParams.get("token") ?? "";
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "OK",
+          data: { valid: token === "valid-mock-token-123456" },
+        }),
+      });
+    }
+
+    if (pathname === "/api/auth/reset-password" && method === "POST") {
+      const body = req.postDataJSON() as { token?: string; newPassword?: string };
+      if (body.token !== "valid-mock-token-123456") {
+        return route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            message: "Tautan reset password tidak valid atau sudah kedaluwarsa",
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "Password berhasil diperbarui",
+          data: { reset: true },
+        }),
+      });
+    }
+
+    const resendMatch = /^\/api\/reservations\/([^/]+)\/resend-email$/.exec(
+      pathname
+    );
+    if (resendMatch && method === "POST") {
+      if (!state.currentUser) {
+        return route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            message: "Autentikasi diperlukan",
+          }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "E-tiket dikirim",
+          data: {
+            sentTo: state.currentUser.email,
+            delivered: true,
+            provider: "resend",
+          },
+        }),
+      });
+    }
+
+    const roomReviewsMatch = /^\/api\/reviews\/room\/(\d+)$/.exec(pathname);
+    if (roomReviewsMatch && method === "GET") {
+      const roomId = Number(roomReviewsMatch[1]);
+      const room = MOCK_ROOMS.find((r) => r.id === roomId);
+      if (!room) {
+        return route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            message: "Kamar tidak ditemukan",
+          }),
+        });
+      }
+      const isRoom3 = roomId === 3;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "OK",
+          data: {
+            roomId,
+            averageRating: isRoom3 ? 5 : null,
+            reviewCount: isRoom3 ? 1 : 0,
+            distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: isRoom3 ? 1 : 0 },
+            reviews: isRoom3
+              ? [
+                  {
+                    id: 1,
+                    rating: 5,
+                    comment:
+                      "Check-in mudah, kasur nyaman, kamar mandi dalam bersih.",
+                    guestName: "Dimas Pratama",
+                    createdAt: "2026-10-06T08:00:00.000Z",
+                  },
+                ]
+              : [],
+          },
+        }),
+      });
+    }
+
+    if (pathname === "/api/reviews" && method === "POST") {
+      if (!state.currentUser) {
+        return route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({
+            success: false,
+            message: "Autentikasi diperlukan",
+          }),
+        });
+      }
+      const body = req.postDataJSON() as {
+        reservationId: number;
+        rating: number;
+        comment?: string;
+      };
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          message: "Ulasan terkirim",
+          data: {
+            id: 99,
+            reservationId: body.reservationId,
+            roomId: 3,
+            rating: body.rating,
+            comment: body.comment ?? null,
+            createdAt: new Date().toISOString(),
+          },
         }),
       });
     }

@@ -389,4 +389,81 @@ test.describe("HOSTELIA E2E & Style Compliance", () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator("header").getByText("Budi Santoso")).toBeVisible();
   });
+
+  test("Detail Kamar visual availability calendar marks booked dates and syncs BookingBox", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installMockApi(page);
+
+    await page.goto(
+      "/rooms/3?checkIn=2026-12-10&checkOut=2026-12-12&guests=2",
+      { waitUntil: "networkidle" }
+    );
+
+    const calendar = page.locator("section[aria-label='Ketersediaan']");
+    await expect(calendar.getByRole("heading", { name: "Ketersediaan" })).toBeVisible();
+    await expect(calendar.getByText("Desember 2026")).toBeVisible();
+
+    await expect(calendar.locator("button[data-date='2026-12-15']")).toBeDisabled();
+    await expect(calendar.locator("button[data-date='2026-12-16']")).toBeDisabled();
+
+    await calendar.locator("button[data-date='2026-12-20']").click();
+    await calendar.locator("button[data-date='2026-12-23']").click();
+
+    await expect(page.locator("#booking-checkin")).toHaveValue("2026-12-20");
+    await expect(page.locator("#booking-checkout")).toHaveValue("2026-12-23");
+  });
+
+  test("Forgot password and reset password flow works end-to-end", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installMockApi(page);
+
+    await page.goto("/login", { waitUntil: "networkidle" });
+    await page.getByRole("link", { name: "Lupa password?" }).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+
+    await page.fill("#forgot-email", "nadia.putri@example.com");
+    await page.getByRole("button", { name: "Kirim Tautan" }).click();
+    await expect(
+      page.getByText("Jika email terdaftar, tautan reset password telah dikirim.")
+    ).toBeVisible();
+
+    await page.goto("/reset-password?token=valid-mock-token-123456", {
+      waitUntil: "networkidle",
+    });
+    await page.fill("#reset-password", "PasswordBaru123!");
+    await page.fill("#reset-confirm-password", "PasswordBaru123!");
+    await page.getByRole("button", { name: "Simpan Password" }).click();
+
+    await expect(
+      page.getByText("Password berhasil diperbarui.")
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Masuk" }).first()
+    ).toBeVisible();
+  });
+
+  test("Detail Kamar renders verified guest reviews section", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installMockApi(page);
+
+    await page.goto("/rooms/3", { waitUntil: "networkidle" });
+
+    const reviewsSection = page.locator("section[aria-label='Ulasan']");
+    await expect(
+      reviewsSection.getByRole("heading", { name: "Ulasan" })
+    ).toBeVisible();
+    await expect(reviewsSection.getByText("5.0")).toBeVisible();
+    await expect(reviewsSection.getByText("Dimas Pratama")).toBeVisible();
+    await expect(
+      reviewsSection.getByText(
+        "Check-in mudah, kasur nyaman, kamar mandi dalam bersih."
+      )
+    ).toBeVisible();
+  });
 });

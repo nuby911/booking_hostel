@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { Router } from "express";
+import type { EmailGateway } from "../../config/email";
 import type { MidtransGateway } from "../../config/midtrans";
 import { requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
@@ -14,10 +15,11 @@ import { ReservationsService } from "./reservations.service";
 
 export function createReservationsRouter(
   prisma: PrismaClient,
-  midtrans: MidtransGateway
+  midtrans: MidtransGateway,
+  emailGateway?: EmailGateway
 ): Router {
   const router = Router();
-  const service = new ReservationsService(prisma, midtrans);
+  const service = new ReservationsService(prisma, midtrans, emailGateway);
   const controller = new ReservationsController(service);
 
   router.post(
@@ -46,6 +48,13 @@ export function createReservationsRouter(
     requireAuth,
     validate({ params: reservationIdParamSchema }),
     controller.pay
+  );
+
+  router.post(
+    "/:bookingCode/resend-email",
+    requireAuth,
+    validate({ params: bookingCodeParamSchema }),
+    controller.resendEmail
   );
 
   router.get(

@@ -110,3 +110,20 @@ export function useSyncPayment() {
     },
   });
 }
+
+export interface ResendEmailResponse {
+  sentTo: string;
+  delivered: boolean;
+  provider: string;
+}
+
+export function useResendETicketEmail() {
+  return useMutation({
+    mutationFn: async (bookingCode: string) => {
+      const res = await api.post<ResendEmailResponse>(
+        `/reservations/${encodeURIComponent(bookingCode)}/resend-email`,
+      );
+      return res.data;
+    },
+  });
+}

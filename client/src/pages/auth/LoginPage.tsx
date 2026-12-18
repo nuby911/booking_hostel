@@ -93,9 +93,17 @@ export function LoginPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="login-password" className="block text-sm font-medium text-[#0A0A0A]">
-                Password
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="login-password" className="block text-sm font-medium text-[#0A0A0A]">
+                  Password
+                </label>
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] focus-visible:outline-2 focus-visible:outline-[#2563EB] focus-visible:outline-offset-2 rounded-[4px]"
+                >
+                  Lupa password?
+                </Link>
+              </div>
               <Input
                 id="login-password"
                 name="password"

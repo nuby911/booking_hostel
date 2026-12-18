@@ -1,15 +1,17 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, DoorClosed, Users } from "lucide-react";
+import { ArrowLeft, DoorClosed, Star, Users } from "lucide-react";
 import { useRoomDetail } from "@/hooks/useRooms";
 import { FacilityIcon } from "@/components/rooms/RoomCard";
+import { RoomAvailabilityCalendar } from "@/components/rooms/RoomAvailabilityCalendar";
 import { RoomGallery } from "@/components/rooms/RoomGallery";
+import { RoomReviewsSection } from "@/components/rooms/RoomReviewsSection";
 import { BookingBox } from "@/components/rooms/BookingBox";
 import { EmptyState } from "@/components/common/EmptyState";
 import { LoadingSkeleton } from "@/components/common/LoadingSkeleton";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { buttonVariants } from "@/components/ui/button";
-import { diffNights } from "@/lib/format";
+import { addDaysToDateInput, diffNights, toDateInputValue } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function RoomDetailPage() {
@@ -29,6 +31,41 @@ export function RoomDetailPage() {
   const guestsParam = Number(searchParams.get("guests"));
   const initialGuests =
     Number.isInteger(guestsParam) && guestsParam >= 1 ? guestsParam : undefined;
+
+  const today = toDateInputValue(new Date());
+  const defaultCheckIn = hasValidQueryDates ? rawCheckIn! : today;
+  const defaultCheckOut = hasValidQueryDates
+    ? rawCheckOut!
+    : addDaysToDateInput(today, 1);
+
+  const [checkIn, setCheckIn] = useState(defaultCheckIn);
+  const [checkOut, setCheckOut] = useState(defaultCheckOut);
+
+  useEffect(() => {
+    if (hasValidQueryDates && rawCheckIn && rawCheckOut) {
+      setCheckIn(rawCheckIn);
+      setCheckOut(rawCheckOut);
+    }
+  }, [hasValidQueryDates, rawCheckIn, rawCheckOut]);
+
+  const handleCheckInChange = (nextCheckIn: string) => {
+    setCheckIn(nextCheckIn);
+    if (nextCheckIn && diffNights(nextCheckIn, checkOut) <= 0) {
+      setCheckOut(addDaysToDateInput(nextCheckIn, 1));
+    }
+  };
+
+  const handleCheckOutChange = (nextCheckOut: string) => {
+    setCheckOut(nextCheckOut);
+  };
+
+  const handleCalendarRangeChange = (
+    nextCheckIn: string,
+    nextCheckOut: string,
+  ) => {
+    setCheckIn(nextCheckIn);
+    setCheckOut(nextCheckOut);
+  };
 
   useEffect(() => {
     if (!room) return;
@@ -92,6 +129,25 @@ export function RoomDetailPage() {
                     <Users className="h-4 w-4 text-[#525252]" aria-hidden="true" />
                     <span>{room.capacity} Tamu</span>
                   </span>
+                  {room.reviewCount &&
+                  room.reviewCount > 0 &&
+                  room.averageRating != null ? (
+                    <>
+                      <span className="text-[#E5E7EB]" aria-hidden="true">
+                        •
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-medium text-[#0A0A0A] tabular-nums">
+                        <Star
+                          className="h-4 w-4 fill-[#F59E0B] text-[#F59E0B]"
+                          aria-hidden="true"
+                        />
+                        <span>{room.averageRating.toFixed(1)}</span>
+                        <span className="font-normal text-[#525252]">
+                          ({room.reviewCount} ulasan)
+                        </span>
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
@@ -126,13 +182,25 @@ export function RoomDetailPage() {
               </div>
             ) : null}
           </div>
+
+          <RoomAvailabilityCalendar
+            roomId={room.id}
+            roomStatus={room.status}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            onRangeChange={handleCalendarRangeChange}
+          />
+
+          <RoomReviewsSection roomId={room.id} />
         </div>
 
         <div className="lg:col-span-1">
           <BookingBox
             room={room}
-            initialCheckIn={hasValidQueryDates ? rawCheckIn : undefined}
-            initialCheckOut={hasValidQueryDates ? rawCheckOut : undefined}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            onCheckInChange={handleCheckInChange}
+            onCheckOutChange={handleCheckOutChange}
             initialGuests={initialGuests}
           />
         </div>

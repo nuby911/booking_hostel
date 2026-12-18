@@ -12,6 +12,7 @@ import {
   Menu,
   Settings,
   Sparkles,
+  Star,
   X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -23,6 +24,7 @@ const ADMIN_NAV = [
   { to: "/admin/facilities", label: "Fasilitas", icon: Sparkles, end: false },
   { to: "/admin/reservations", label: "Reservasi", icon: CalendarCheck2, end: false },
   { to: "/admin/payments", label: "Pembayaran", icon: CreditCard, end: false },
+  { to: "/admin/reviews", label: "Ulasan", icon: Star, end: false },
   { to: "/admin/faqs", label: "FAQ", icon: HelpCircle, end: false },
   { to: "/admin/reports", label: "Laporan", icon: BarChart3, end: false },
   { to: "/admin/settings", label: "Pengaturan", icon: Settings, end: false },

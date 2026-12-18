@@ -4,9 +4,11 @@ import type {
   Facility,
   HostelFaq,
   HostelSetting,
+  PasswordResetToken,
   Payment,
   PrismaClient,
   Reservation,
+  Review,
   Room,
   RoomFacility,
   RoomImage,
@@ -127,6 +129,8 @@ export interface MockPrismaStore {
   hostelFaqs: HostelFaq[];
   chatSessions: ChatSession[];
   chatMessages: ChatMessage[];
+  passwordResetTokens: PasswordResetToken[];
+  reviews: Review[];
 }
 
 export type MockPrismaClient = PrismaClient & {
@@ -147,6 +151,8 @@ export function createMockPrisma(): MockPrismaClient {
     hostelFaqs: [],
     chatSessions: [],
     chatMessages: [],
+    passwordResetTokens: [],
+    reviews: [],
   };
 
   const seq = {
@@ -160,6 +166,8 @@ export function createMockPrisma(): MockPrismaClient {
     hostelFaq: 1,
     chatSession: 1,
     chatMessage: 1,
+    passwordResetToken: 1,
+    review: 1,
   };
 
   const matchRecord = (
@@ -424,6 +432,10 @@ export function createMockPrisma(): MockPrismaClient {
       store.payments.length = 0;
       store.hostelSettings.length = 0;
       store.hostelFaqs.length = 0;
+      store.chatSessions.length = 0;
+      store.chatMessages.length = 0;
+      store.passwordResetTokens.length = 0;
+      store.reviews.length = 0;
       seq.user = 1;
       seq.room = 1;
       seq.roomImage = 1;
@@ -432,6 +444,10 @@ export function createMockPrisma(): MockPrismaClient {
       seq.reservation = 1;
       seq.payment = 1;
       seq.hostelFaq = 1;
+      seq.chatSession = 1;
+      seq.chatMessage = 1;
+      seq.passwordResetToken = 1;
+      seq.review = 1;
     },
 
     user: {
@@ -1403,6 +1419,262 @@ export function createMockPrisma(): MockPrismaClient {
         };
         store.chatMessages.push(created);
         return { ...created };
+      },
+    },
+
+    passwordResetToken: {
+      async findUnique(args: {
+        where: { id?: number; tokenHash?: string };
+        select?: Record<string, boolean>;
+      }) {
+        const found = store.passwordResetTokens.find((t) => {
+          if (args.where.id !== undefined) return t.id === args.where.id;
+          if (args.where.tokenHash !== undefined)
+            return t.tokenHash === args.where.tokenHash;
+          return false;
+        });
+        if (!found) return null;
+        return applySelect(
+          found as unknown as Record<string, unknown>,
+          args.select
+        );
+      },
+
+      async findMany(args?: { where?: Record<string, unknown> }) {
+        return store.passwordResetTokens
+          .filter((t) =>
+            matchRecord(t as unknown as Record<string, unknown>, args?.where)
+          )
+          .map((t) => ({ ...t }));
+      },
+
+      async create(args: {
+        data: {
+          userId: number;
+          tokenHash: string;
+          expiresAt: Date;
+          usedAt?: Date | null;
+        };
+      }) {
+        const created: PasswordResetToken = {
+          id: seq.passwordResetToken++,
+          userId: args.data.userId,
+          tokenHash: args.data.tokenHash,
+          expiresAt: args.data.expiresAt,
+          usedAt: args.data.usedAt ?? null,
+          createdAt: new Date(),
+        };
+        store.passwordResetTokens.push(created);
+        return { ...created };
+      },
+
+      async update(args: {
+        where: { id?: number; tokenHash?: string };
+        data: Partial<PasswordResetToken>;
+      }) {
+        const idx = store.passwordResetTokens.findIndex((t) => {
+          if (args.where.id !== undefined) return t.id === args.where.id;
+          if (args.where.tokenHash !== undefined)
+            return t.tokenHash === args.where.tokenHash;
+          return false;
+        });
+        if (idx === -1) throw new Error("PasswordResetToken not found");
+        store.passwordResetTokens[idx] = {
+          ...store.passwordResetTokens[idx],
+          ...args.data,
+        };
+        return { ...store.passwordResetTokens[idx] };
+      },
+
+      async updateMany(args: {
+        where?: Record<string, unknown>;
+        data: Partial<PasswordResetToken>;
+      }) {
+        let count = 0;
+        for (let i = 0; i < store.passwordResetTokens.length; i++) {
+          const row = store.passwordResetTokens[i];
+          if (
+            matchRecord(row as unknown as Record<string, unknown>, args.where)
+          ) {
+            store.passwordResetTokens[i] = { ...row, ...args.data };
+            count++;
+          }
+        }
+        return { count };
+      },
+    },
+
+    review: {
+      async findUnique(args: {
+        where: { id?: number; reservationId?: number };
+        select?: Record<string, boolean>;
+      }) {
+        const found = store.reviews.find((r) => {
+          if (args.where.id !== undefined) return r.id === args.where.id;
+          if (args.where.reservationId !== undefined)
+            return r.reservationId === args.where.reservationId;
+          return false;
+        });
+        if (!found) return null;
+        return applySelect(
+          found as unknown as Record<string, unknown>,
+          args.select
+        );
+      },
+
+      async findMany(args?: {
+        where?: Record<string, unknown>;
+        select?: Record<string, boolean>;
+        include?: {
+          user?: boolean | { select?: Record<string, boolean> };
+          room?: boolean | { select?: Record<string, boolean> };
+          reservation?: boolean | { select?: Record<string, boolean> };
+        };
+        orderBy?:
+          | Record<string, "asc" | "desc">
+          | Array<Record<string, "asc" | "desc">>;
+      }) {
+        const filtered = store.reviews.filter((r) =>
+          matchRecord(r as unknown as Record<string, unknown>, args?.where)
+        );
+        const sorted = sortRows(
+          filtered as unknown as Array<Record<string, unknown>>,
+          args?.orderBy
+        ) as unknown as Review[];
+
+        return sorted.map((rev) => {
+          if (args?.select) {
+            return applySelect(
+              rev as unknown as Record<string, unknown>,
+              args.select
+            );
+          }
+          const result: Record<string, unknown> = { ...rev };
+          if (args?.include?.user) {
+            const u = store.users.find((x) => x.id === rev.userId) ?? null;
+            const sel =
+              typeof args.include.user === "object"
+                ? args.include.user.select
+                : undefined;
+            result.user = u
+              ? applySelect(u as unknown as Record<string, unknown>, sel)
+              : null;
+          }
+          if (args?.include?.room) {
+            const rm = store.rooms.find((x) => x.id === rev.roomId) ?? null;
+            const sel =
+              typeof args.include.room === "object"
+                ? args.include.room.select
+                : undefined;
+            result.room = rm
+              ? applySelect(rm as unknown as Record<string, unknown>, sel)
+              : null;
+          }
+          if (args?.include?.reservation) {
+            const rsv =
+              store.reservations.find((x) => x.id === rev.reservationId) ??
+              null;
+            const sel =
+              typeof args.include.reservation === "object"
+                ? args.include.reservation.select
+                : undefined;
+            result.reservation = rsv
+              ? applySelect(rsv as unknown as Record<string, unknown>, sel)
+              : null;
+          }
+          return result;
+        });
+      },
+
+      async create(args: {
+        data: {
+          reservationId: number;
+          userId: number;
+          roomId: number;
+          rating: number;
+          comment?: string | null;
+          isVisible?: boolean;
+        };
+      }) {
+        const now = new Date();
+        const created: Review = {
+          id: seq.review++,
+          reservationId: args.data.reservationId,
+          userId: args.data.userId,
+          roomId: args.data.roomId,
+          rating: args.data.rating,
+          comment: args.data.comment ?? null,
+          isVisible: args.data.isVisible ?? true,
+          createdAt: now,
+          updatedAt: now,
+        };
+        store.reviews.push(created);
+        return { ...created };
+      },
+
+      async update(args: {
+        where: { id?: number; reservationId?: number };
+        data: Partial<Review>;
+      }) {
+        const idx = store.reviews.findIndex((r) => {
+          if (args.where.id !== undefined) return r.id === args.where.id;
+          if (args.where.reservationId !== undefined)
+            return r.reservationId === args.where.reservationId;
+          return false;
+        });
+        if (idx === -1) throw new Error("Review not found");
+        store.reviews[idx] = {
+          ...store.reviews[idx],
+          ...args.data,
+          updatedAt: new Date(),
+        };
+        return { ...store.reviews[idx] };
+      },
+
+      async upsert(args: {
+        where: { reservationId: number };
+        update: Partial<Review>;
+        create: {
+          reservationId: number;
+          userId: number;
+          roomId: number;
+          rating: number;
+          comment?: string | null;
+          isVisible?: boolean;
+        };
+      }) {
+        const idx = store.reviews.findIndex(
+          (r) => r.reservationId === args.where.reservationId
+        );
+        if (idx !== -1) {
+          store.reviews[idx] = {
+            ...store.reviews[idx],
+            ...args.update,
+            updatedAt: new Date(),
+          };
+          return { ...store.reviews[idx] };
+        }
+        const now = new Date();
+        const created: Review = {
+          id: seq.review++,
+          reservationId: args.create.reservationId,
+          userId: args.create.userId,
+          roomId: args.create.roomId,
+          rating: args.create.rating,
+          comment: args.create.comment ?? null,
+          isVisible: args.create.isVisible ?? true,
+          createdAt: now,
+          updatedAt: now,
+        };
+        store.reviews.push(created);
+        return { ...created };
+      },
+
+      async delete(args: { where: { id: number } }) {
+        const idx = store.reviews.findIndex((r) => r.id === args.where.id);
+        if (idx === -1) throw new Error("Review not found");
+        const [removed] = store.reviews.splice(idx, 1);
+        return { ...removed };
       },
     },
 

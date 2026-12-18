@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { Router } from "express";
+import type { EmailGateway } from "../../config/email";
 import type { MidtransGateway } from "../../config/midtrans";
 import { requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
@@ -9,10 +10,11 @@ import { PaymentsService } from "./payments.service";
 
 export function createPaymentsRouter(
   prisma: PrismaClient,
-  midtrans: MidtransGateway
+  midtrans: MidtransGateway,
+  emailGateway?: EmailGateway
 ): Router {
   const router = Router();
-  const service = new PaymentsService(prisma, midtrans);
+  const service = new PaymentsService(prisma, midtrans, emailGateway);
   const controller = new PaymentsController(service);
 
   router.post(

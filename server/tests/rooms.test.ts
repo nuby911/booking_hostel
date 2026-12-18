@@ -502,4 +502,218 @@ describe("Public Health, Facilities, Hostel Info & Rooms API", () => {
       expect(missingRoom.status).toBe(404);
     });
   });
+
+  describe("GET /api/rooms/:id/calendar", () => {
+    it("returns occupied nights (check-out exclusive) only for blocking reservations", async () => {
+      const futureExpiry = new Date(Date.now() + 30 * 60 * 1000);
+      const pastExpiry = new Date(Date.now() - 30 * 60 * 1000);
+
+      // Blocking: confirmed (2027-06-05 -> 2027-06-07 => nights 05, 06)
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-CONF",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-06-05"),
+          checkOut: parseUtcDate("2027-06-07"),
+          guestCount: 2,
+          totalNights: 2,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 440000 as unknown as number,
+          status: "confirmed",
+          identityNumber: null,
+          notes: null,
+          expiresAt: pastExpiry,
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      });
+
+      // Blocking: checked_in (2027-06-10 -> 2027-06-12 => nights 10, 11)
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-IN",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-06-10"),
+          checkOut: parseUtcDate("2027-06-12"),
+          guestCount: 2,
+          totalNights: 2,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 440000 as unknown as number,
+          status: "checked_in",
+          identityNumber: "3174010101010001",
+          notes: null,
+          expiresAt: pastExpiry,
+          checkedInAt: new Date(),
+          checkedOutAt: null,
+        },
+      });
+
+      // Blocking: active pending_payment (2027-06-15 -> 2027-06-16 => night 15)
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-PEND-ACTIVE",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-06-15"),
+          checkOut: parseUtcDate("2027-06-16"),
+          guestCount: 1,
+          totalNights: 1,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 220000 as unknown as number,
+          status: "pending_payment",
+          identityNumber: null,
+          notes: null,
+          expiresAt: futureExpiry,
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      });
+
+      // Non-blocking: expired pending_payment, cancelled, completed
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-PEND-EXP",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-06-18"),
+          checkOut: parseUtcDate("2027-06-20"),
+          guestCount: 1,
+          totalNights: 2,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 440000 as unknown as number,
+          status: "pending_payment",
+          identityNumber: null,
+          notes: null,
+          expiresAt: pastExpiry,
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      });
+
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-CANCEL",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-06-21"),
+          checkOut: parseUtcDate("2027-06-23"),
+          guestCount: 1,
+          totalNights: 2,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 440000 as unknown as number,
+          status: "cancelled",
+          identityNumber: null,
+          notes: null,
+          expiresAt: pastExpiry,
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      });
+
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-DONE",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-06-24"),
+          checkOut: parseUtcDate("2027-06-26"),
+          guestCount: 1,
+          totalNights: 2,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 440000 as unknown as number,
+          status: "completed",
+          identityNumber: null,
+          notes: null,
+          expiresAt: pastExpiry,
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      });
+
+      const res = await request(app).get(
+        `/api/rooms/${room201Id}/calendar?month=2027-06`
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        success: true,
+        message: "OK",
+        data: {
+          roomId: room201Id,
+          roomStatus: "active",
+          month: "2027-06",
+          bookedDates: [
+            "2027-06-05",
+            "2027-06-06",
+            "2027-06-10",
+            "2027-06-11",
+            "2027-06-15",
+          ],
+          bookedRanges: [
+            { checkIn: "2027-06-05", checkOut: "2027-06-07" },
+            { checkIn: "2027-06-10", checkOut: "2027-06-12" },
+            { checkIn: "2027-06-15", checkOut: "2027-06-16" },
+          ],
+        },
+      });
+    });
+
+    it("clamps cross-month reservations to dates within the requested month", async () => {
+      await mockPrisma.reservation.create({
+        data: {
+          bookingCode: "HST-CAL-CROSS",
+          userId: guestUserId,
+          roomId: room201Id,
+          checkIn: parseUtcDate("2027-07-30"),
+          checkOut: parseUtcDate("2027-08-03"),
+          guestCount: 2,
+          totalNights: 4,
+          roomPrice: 220000 as unknown as number,
+          totalPrice: 880000 as unknown as number,
+          status: "confirmed",
+          identityNumber: null,
+          notes: null,
+          expiresAt: new Date("2027-07-29T00:00:00.000Z"),
+          checkedInAt: null,
+          checkedOutAt: null,
+        },
+      });
+
+      const julRes = await request(app).get(
+        `/api/rooms/${room201Id}/calendar?month=2027-07`
+      );
+      expect(julRes.status).toBe(200);
+      expect(julRes.body.data.bookedDates).toEqual(["2027-07-30", "2027-07-31"]);
+      expect(julRes.body.data.bookedRanges).toEqual([
+        { checkIn: "2027-07-30", checkOut: "2027-08-03" },
+      ]);
+
+      const augRes = await request(app).get(
+        `/api/rooms/${room201Id}/calendar?month=2027-08`
+      );
+      expect(augRes.status).toBe(200);
+      expect(augRes.body.data.bookedDates).toEqual(["2027-08-01", "2027-08-02"]);
+      expect(augRes.body.data.bookedRanges).toEqual([
+        { checkIn: "2027-07-30", checkOut: "2027-08-03" },
+      ]);
+    });
+
+    it("returns 400 for invalid month format and 404 for unknown room", async () => {
+      const badMonth1 = await request(app).get(
+        `/api/rooms/${room201Id}/calendar?month=2026-13`
+      );
+      expect(badMonth1.status).toBe(400);
+
+      const badMonth2 = await request(app).get(
+        `/api/rooms/${room201Id}/calendar?month=abc`
+      );
+      expect(badMonth2.status).toBe(400);
+
+      const missingRoom = await request(app).get(
+        "/api/rooms/99999/calendar?month=2026-12"
+      );
+      expect(missingRoom.status).toBe(404);
+    });
+  });
 });

@@ -61,6 +61,24 @@ const envSchema = z
       emptyToUndefined,
       z.string().default("gemini-3.5-flash-lite")
     ),
+
+    // Transactional Email (SMTP Gmail/Nodemailer or Resend HTTP API — optional)
+    SMTP_HOST: z.preprocess(emptyToUndefined, z.string().optional()),
+    SMTP_PORT: z.coerce.number().int().positive().default(465),
+    SMTP_SECURE: z.preprocess(
+      (val) =>
+        val === undefined || val === ""
+          ? true
+          : val === true || val === "true",
+      z.boolean().default(true)
+    ),
+    SMTP_USER: z.preprocess(emptyToUndefined, z.string().optional()),
+    SMTP_PASS: z.preprocess(emptyToUndefined, z.string().optional()),
+    RESEND_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    EMAIL_FROM: z.preprocess(
+      emptyToUndefined,
+      z.string().default("HOSTELIA <onboarding@resend.dev>")
+    ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production") {

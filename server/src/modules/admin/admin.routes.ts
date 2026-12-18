@@ -15,6 +15,7 @@ import {
   createRoomSchema,
   idParamSchema,
   roomImageParamSchema,
+  toggleReviewVisibilitySchema,
   updateFacilitySchema,
   updateFaqSchema,
   updateRoomSchema,
@@ -136,6 +137,19 @@ export function createAdminRouter(
     "/reports",
     validate({ query: adminReportsQuerySchema }),
     controller.reports
+  );
+
+  // Reviews
+  router.get("/reviews", controller.listReviews);
+  router.patch(
+    "/reviews/:id/visibility",
+    validate({ params: idParamSchema, body: toggleReviewVisibilitySchema }),
+    controller.toggleReviewVisibility
+  );
+  router.delete(
+    "/reviews/:id",
+    validate({ params: idParamSchema }),
+    controller.deleteReview
   );
 
   return router;

@@ -5,6 +5,11 @@ import type {
   ReservationStatus,
 } from "@prisma/client";
 import {
+  createEmailGateway,
+  sendReservationETicketEmail,
+  type EmailGateway,
+} from "../../config/email";
+import {
   mapMidtransStatus,
   type MidtransGateway,
   type MidtransStatusPayload,
@@ -38,7 +43,8 @@ function parsePaidAt(payload: MidtransStatusPayload): Date {
 export class PaymentsService {
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly midtrans: MidtransGateway
+    private readonly midtrans: MidtransGateway,
+    private readonly emailGateway: EmailGateway = createEmailGateway()
   ) {}
 
   private async applyMidtransPayload(
@@ -112,6 +118,22 @@ export class PaymentsService {
 
       return { updatedPayment, updatedReservation };
     }, { maxWait: 10_000, timeout: 20_000 });
+
+    if (payment.status !== "paid" && result.updatedPayment.status === "paid") {
+      try {
+        await sendReservationETicketEmail(
+          this.prisma,
+          this.emailGateway,
+          payment.reservationId,
+          result.updatedPayment.paymentMethod
+        );
+      } catch (err) {
+        console.error(
+          "[PaymentsService] Gagal mengirim email e-tiket setelah pembayaran:",
+          err
+        );
+      }
+    }
 
     return {
       orderId: result.updatedPayment.orderId,

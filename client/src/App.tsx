@@ -7,6 +7,7 @@ import { AdminRoomsPage } from "@/pages/admin/AdminRoomsPage";
 import { AdminFacilitiesPage } from "@/pages/admin/AdminFacilitiesPage";
 import { AdminReservationsPage } from "@/pages/admin/AdminReservationsPage";
 import { AdminPaymentsPage } from "@/pages/admin/AdminPaymentsPage";
+import { AdminReviewsPage } from "@/pages/admin/AdminReviewsPage";
 import { AdminFaqsPage } from "@/pages/admin/AdminFaqsPage";
 import { AdminReportsPage } from "@/pages/admin/AdminReportsPage";
 import { AdminSettingsPage } from "@/pages/admin/AdminSettingsPage";
@@ -20,6 +21,8 @@ import { InvoicePage } from "@/pages/guest/InvoicePage";
 import { ProfilePage } from "@/pages/guest/ProfilePage";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { RegisterPage } from "@/pages/auth/RegisterPage";
+import { ForgotPasswordPage } from "@/pages/auth/ForgotPasswordPage";
+import { ResetPasswordPage } from "@/pages/auth/ResetPasswordPage";
 
 export function App() {
   return (
@@ -31,6 +34,7 @@ export function App() {
           <Route path="facilities" element={<AdminFacilitiesPage />} />
           <Route path="reservations" element={<AdminReservationsPage />} />
           <Route path="payments" element={<AdminPaymentsPage />} />
+          <Route path="reviews" element={<AdminReviewsPage />} />
           <Route path="faqs" element={<AdminFaqsPage />} />
           <Route path="reports" element={<AdminReportsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
@@ -44,6 +48,8 @@ export function App() {
         <Route path="/about" element={<AboutPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="/checkout/:bookingCode" element={<CheckoutPage />} />
           <Route path="/my-reservations" element={<MyReservationsPage />} />

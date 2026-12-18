@@ -5,7 +5,12 @@ import type {
   RoomStatus,
 } from "@prisma/client";
 import { AppError } from "../../middlewares/error.middleware";
-import { diffDays, hasDateOverlap, parseUtcDate } from "../../utils/date";
+import {
+  diffDays,
+  formatUtcDate,
+  hasDateOverlap,
+  parseUtcDate,
+} from "../../utils/date";
 import type { ListRoomsQuery } from "./rooms.schema";
 
 export interface RoomImageDto {
@@ -33,6 +38,8 @@ export interface RoomListItemDto {
   images: RoomImageDto[];
   facilities: RoomFacilityDto[];
   available: boolean;
+  averageRating: number | null;
+  reviewCount: number;
 }
 
 export interface RoomDetailDto {
@@ -47,6 +54,8 @@ export interface RoomDetailDto {
   primaryImage: string | null;
   images: RoomImageDto[];
   facilities: RoomFacilityDto[];
+  averageRating: number | null;
+  reviewCount: number;
 }
 
 export interface RoomAvailabilityDto {
@@ -54,6 +63,19 @@ export interface RoomAvailabilityDto {
   totalNights: number;
   pricePerNight: number;
   totalPrice: number;
+}
+
+export interface RoomCalendarRangeDto {
+  checkIn: string;
+  checkOut: string;
+}
+
+export interface RoomCalendarDto {
+  roomId: number;
+  roomStatus: RoomStatus;
+  month: string;
+  bookedDates: string[];
+  bookedRanges: RoomCalendarRangeDto[];
 }
 
 function isBlockingReservation(
@@ -138,6 +160,44 @@ function buildOrderBy(
 export class RoomsService {
   constructor(private readonly prisma: PrismaClient) {}
 
+  private async getRoomRatingStats(
+    roomIds: number[]
+  ): Promise<Map<number, { averageRating: number | null; reviewCount: number }>> {
+    const map = new Map<
+      number,
+      { averageRating: number | null; reviewCount: number }
+    >();
+    if (roomIds.length === 0) return map;
+
+    const visibleReviews = await this.prisma.review.findMany({
+      where: {
+        roomId: { in: roomIds },
+        isVisible: true,
+      },
+      select: {
+        roomId: true,
+        rating: true,
+      },
+    });
+
+    const sums = new Map<number, { sum: number; count: number }>();
+    for (const r of visibleReviews) {
+      const current = sums.get(r.roomId) ?? { sum: 0, count: 0 };
+      current.sum += r.rating;
+      current.count += 1;
+      sums.set(r.roomId, current);
+    }
+
+    for (const [roomId, acc] of sums.entries()) {
+      map.set(roomId, {
+        averageRating: Math.round((acc.sum / acc.count) * 10) / 10,
+        reviewCount: acc.count,
+      });
+    }
+
+    return map;
+  }
+
   async listRooms(query: ListRoomsQuery): Promise<RoomListItemDto[]> {
     const where: Prisma.RoomWhereInput = {
       status: "active",
@@ -218,9 +278,17 @@ export class RoomsService {
       }
     }
 
+    const ratingStats = await this.getRoomRatingStats(
+      rooms.map((room) => room.id)
+    );
+
     return rooms.map((room) => {
       const { primaryImage, images } = mapImages(room.images);
       const facilities = mapFacilities(room.facilities);
+      const stats = ratingStats.get(room.id) ?? {
+        averageRating: null,
+        reviewCount: 0,
+      };
 
       return {
         id: room.id,
@@ -234,6 +302,8 @@ export class RoomsService {
         images,
         facilities,
         available: !unavailableRoomIds.has(room.id),
+        averageRating: stats.averageRating,
+        reviewCount: stats.reviewCount,
       };
     });
   }
@@ -259,6 +329,11 @@ export class RoomsService {
 
     const { primaryImage, images } = mapImages(room.images);
     const facilities = mapFacilities(room.facilities);
+    const ratingStats = await this.getRoomRatingStats([room.id]);
+    const stats = ratingStats.get(room.id) ?? {
+      averageRating: null,
+      reviewCount: 0,
+    };
 
     return {
       id: room.id,
@@ -272,6 +347,8 @@ export class RoomsService {
       primaryImage,
       images,
       facilities,
+      averageRating: stats.averageRating,
+      reviewCount: stats.reviewCount,
     };
   }
 
@@ -344,6 +421,106 @@ export class RoomsService {
       totalNights,
       pricePerNight,
       totalPrice,
+    };
+  }
+
+  async getRoomCalendar(id: number, month?: string): Promise<RoomCalendarDto> {
+    const room = await this.prisma.room.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+      },
+    });
+
+    if (!room) {
+      throw new AppError(404, "Kamar tidak ditemukan");
+    }
+
+    const now = new Date();
+    let year: number;
+    let monthIndex: number;
+
+    if (month) {
+      const [yStr, mStr] = month.split("-");
+      year = Number(yStr);
+      monthIndex = Number(mStr) - 1;
+    } else {
+      year = now.getUTCFullYear();
+      monthIndex = now.getUTCMonth();
+    }
+
+    const resolvedMonth = `${year}-${String(monthIndex + 1).padStart(2, "0")}`;
+    const monthStart = new Date(Date.UTC(year, monthIndex, 1));
+    const nextMonthStart = new Date(Date.UTC(year, monthIndex + 1, 1));
+
+    const reservations = await this.prisma.reservation.findMany({
+      where: {
+        roomId: id,
+        checkIn: { lt: nextMonthStart },
+        checkOut: { gt: monthStart },
+        OR: [
+          { status: { in: ["confirmed", "checked_in"] } },
+          { status: "pending_payment", expiresAt: { gt: now } },
+        ],
+      },
+      select: {
+        checkIn: true,
+        checkOut: true,
+        status: true,
+        expiresAt: true,
+      },
+      orderBy: { checkIn: "asc" },
+    });
+
+    const activeReservations = reservations.filter(
+      (reservation) =>
+        isBlockingReservation(reservation, now) &&
+        hasDateOverlap(
+          reservation.checkIn,
+          reservation.checkOut,
+          monthStart,
+          nextMonthStart
+        )
+    );
+
+    const bookedDateSet = new Set<string>();
+    const bookedRanges: RoomCalendarRangeDto[] = [];
+    const monthStartTs = monthStart.getTime();
+    const nextMonthStartTs = nextMonthStart.getTime();
+    const MS_PER_DAY = 86_400_000;
+
+    for (const reservation of activeReservations) {
+      bookedRanges.push({
+        checkIn: formatUtcDate(reservation.checkIn),
+        checkOut: formatUtcDate(reservation.checkOut),
+      });
+
+      const resInTs = Date.UTC(
+        reservation.checkIn.getUTCFullYear(),
+        reservation.checkIn.getUTCMonth(),
+        reservation.checkIn.getUTCDate()
+      );
+      const resOutTs = Date.UTC(
+        reservation.checkOut.getUTCFullYear(),
+        reservation.checkOut.getUTCMonth(),
+        reservation.checkOut.getUTCDate()
+      );
+
+      const clampedStart = Math.max(resInTs, monthStartTs);
+      const clampedEnd = Math.min(resOutTs, nextMonthStartTs);
+
+      for (let ts = clampedStart; ts < clampedEnd; ts += MS_PER_DAY) {
+        bookedDateSet.add(formatUtcDate(new Date(ts)));
+      }
+    }
+
+    return {
+      roomId: room.id,
+      roomStatus: room.status,
+      month: resolvedMonth,
+      bookedDates: [...bookedDateSet].sort(),
+      bookedRanges,
     };
   }
 }

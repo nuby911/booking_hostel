@@ -3,6 +3,7 @@ import cors from "cors";
 import express, { type Application, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import helmet from "helmet";
+import { createEmailGateway, type EmailGateway } from "./config/email";
 import { env, getClientOrigins } from "./config/env";
 import { createGeminiGateway, type AiGateway } from "./config/gemini";
 import {
@@ -25,6 +26,7 @@ import { createFacilitiesRouter } from "./modules/facilities/facilities.routes";
 import { createHostelRouter } from "./modules/hostel/hostel.routes";
 import { createPaymentsRouter } from "./modules/payments/payments.routes";
 import { createReservationsRouter } from "./modules/reservations/reservations.routes";
+import { createReviewsRouter } from "./modules/reviews/reviews.routes";
 import { createRoomsRouter } from "./modules/rooms/rooms.routes";
 import { sendSuccess } from "./utils/response";
 
@@ -32,12 +34,14 @@ export function createApp(
   prismaClient?: PrismaClient,
   midtransGateway?: MidtransGateway,
   storageGateway?: StorageGateway,
-  aiGateway?: AiGateway
+  aiGateway?: AiGateway,
+  emailGateway?: EmailGateway
 ): Application {
   const prisma = prismaClient ?? getPrisma();
   const midtrans = midtransGateway ?? createMidtransGateway();
   const storage = storageGateway ?? createSupabaseStorageGateway();
   const ai = aiGateway ?? createGeminiGateway();
+  const email = emailGateway ?? createEmailGateway();
   const app = express();
 
   app.use(helmet());
@@ -75,12 +79,13 @@ export function createApp(
     );
   });
 
-  app.use("/api/auth", authRateLimiter, createAuthRouter(prisma));
+  app.use("/api/auth", authRateLimiter, createAuthRouter(prisma, email));
   app.use("/api/rooms", createRoomsRouter(prisma));
   app.use("/api/facilities", createFacilitiesRouter(prisma));
   app.use("/api/hostel", createHostelRouter(prisma));
-  app.use("/api/reservations", createReservationsRouter(prisma, midtrans));
-  app.use("/api/payments", createPaymentsRouter(prisma, midtrans));
+  app.use("/api/reservations", createReservationsRouter(prisma, midtrans, email));
+  app.use("/api/reviews", createReviewsRouter(prisma));
+  app.use("/api/payments", createPaymentsRouter(prisma, midtrans, email));
   app.use("/api/admin", createAdminRouter(prisma, storage));
   app.use("/api/ai", createAiRouter(prisma, ai));
 

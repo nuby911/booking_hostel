@@ -105,4 +105,28 @@ export class ReservationsController {
       next(err);
     }
   };
+
+  resendEmail = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      if (!req.user) {
+        throw new AppError(401, "Autentikasi diperlukan");
+      }
+      const { params } = getValidated<
+        unknown,
+        unknown,
+        { bookingCode: string }
+      >(res);
+      const data = await this.service.resendETicketEmail(
+        params.bookingCode,
+        req.user
+      );
+      sendSuccess(res, data, "E-tiket dikirim", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
 }

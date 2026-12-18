@@ -1,9 +1,22 @@
+import crypto from "node:crypto";
 import type { PrismaClient, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { env } from "../../config/env";
+import {
+  buildPasswordChangedEmail,
+  buildPasswordResetEmail,
+  createEmailGateway,
+  type EmailGateway,
+} from "../../config/email";
+import { env, getClientOrigins } from "../../config/env";
 import { AppError } from "../../middlewares/error.middleware";
-import type { LoginInput, RegisterInput, UpdateMeInput } from "./auth.schema";
+import type {
+  ForgotPasswordInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+  UpdateMeInput,
+} from "./auth.schema";
 
 export interface PublicUserDto {
   id: number;
@@ -23,6 +36,13 @@ export interface AuthResponseDto {
 }
 
 const BCRYPT_ROUNDS = 10;
+const RESET_TOKEN_TTL_MINUTES = 30;
+const FORGOT_PASSWORD_GENERIC_MESSAGE =
+  "Jika email terdaftar, tautan reset password telah dikirim.";
+
+function hashResetToken(rawToken: string): string {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+}
 
 function signAuthToken(user: {
   id: number;
@@ -44,7 +64,10 @@ function signAuthToken(user: {
 }
 
 export class AuthService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly emailGateway: EmailGateway = createEmailGateway()
+  ) {}
 
   async register(input: RegisterInput): Promise<AuthResponseDto> {
     const existing = await this.prisma.user.findUnique({
@@ -169,5 +192,160 @@ export class AuthService {
     });
 
     return updated;
+  }
+
+  async forgotPassword(
+    input: ForgotPasswordInput
+  ): Promise<{ message: string; devResetUrl?: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: input.email },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+      },
+    });
+
+    if (!user) {
+      return { message: FORGOT_PASSWORD_GENERIC_MESSAGE };
+    }
+
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = hashResetToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + RESET_TOKEN_TTL_MINUTES * 60 * 1000
+    );
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.passwordResetToken.updateMany({
+          where: { userId: user.id, usedAt: null },
+          data: { usedAt: now },
+        });
+
+        await tx.passwordResetToken.create({
+          data: {
+            userId: user.id,
+            tokenHash,
+            expiresAt,
+          },
+        });
+      },
+      { maxWait: 10_000, timeout: 20_000 }
+    );
+
+    const primaryOrigin =
+      getClientOrigins()[0]?.replace(/\/$/, "") ?? "http://localhost:5180";
+    const resetUrl = `${primaryOrigin}/reset-password?token=${rawToken}`;
+
+    try {
+      const template = buildPasswordResetEmail({
+        name: user.name,
+        resetUrl,
+        expiresMinutes: RESET_TOKEN_TTL_MINUTES,
+      });
+      await this.emailGateway.sendEmail({
+        to: user.email,
+        ...template,
+      });
+    } catch (err) {
+      console.error("[AuthService] Gagal mengirim email reset password:", err);
+    }
+
+    if (env.NODE_ENV === "development" && !this.emailGateway.isConfigured()) {
+      return {
+        message: FORGOT_PASSWORD_GENERIC_MESSAGE,
+        devResetUrl: resetUrl,
+      };
+    }
+
+    return { message: FORGOT_PASSWORD_GENERIC_MESSAGE };
+  }
+
+  async verifyResetToken(rawToken: string): Promise<{ valid: boolean }> {
+    const tokenHash = hashResetToken(rawToken);
+    const record = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        usedAt: true,
+        expiresAt: true,
+      },
+    });
+
+    const valid = Boolean(
+      record &&
+        record.usedAt === null &&
+        record.expiresAt.getTime() > Date.now()
+    );
+
+    return { valid };
+  }
+
+  async resetPassword(input: ResetPasswordInput): Promise<{ reset: boolean }> {
+    const tokenHash = hashResetToken(input.token);
+    const record = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true,
+        userId: true,
+        usedAt: true,
+        expiresAt: true,
+      },
+    });
+
+    const now = new Date();
+    if (!record || record.usedAt !== null || record.expiresAt.getTime() <= now.getTime()) {
+      throw new AppError(
+        400,
+        "Tautan reset password tidak valid atau sudah kedaluwarsa"
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(input.newPassword, BCRYPT_ROUNDS);
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        await tx.user.update({
+          where: { id: record.userId },
+          data: { passwordHash },
+        });
+
+        await tx.passwordResetToken.update({
+          where: { id: record.id },
+          data: { usedAt: now },
+        });
+
+        await tx.passwordResetToken.updateMany({
+          where: { userId: record.userId, usedAt: null },
+          data: { usedAt: now },
+        });
+      },
+      { maxWait: 10_000, timeout: 20_000 }
+    );
+
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: record.userId },
+        select: { name: true, email: true },
+      });
+      if (user) {
+        const primaryOrigin =
+          getClientOrigins()[0]?.replace(/\/$/, "") ?? "http://localhost:5180";
+        const template = buildPasswordChangedEmail({
+          name: user.name,
+          loginUrl: `${primaryOrigin}/login`,
+        });
+        await this.emailGateway.sendEmail({
+          to: user.email,
+          ...template,
+        });
+      }
+    } catch (err) {
+      console.error("[AuthService] Gagal mengirim email konfirmasi password:", err);
+    }
+
+    return { reset: true };
   }
 }

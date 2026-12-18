@@ -1032,4 +1032,68 @@ export class AdminService {
       transactions,
     };
   }
+
+  // ==================== REVIEWS MODERATION ====================
+  async listReviews() {
+    const rows = await this.prisma.review.findMany({
+      include: {
+        user: { select: { id: true, name: true, email: true } },
+        room: { select: { id: true, roomNumber: true, name: true } },
+        reservation: { select: { id: true, bookingCode: true } },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      rating: r.rating,
+      comment: r.comment,
+      isVisible: r.isVisible,
+      createdAt: r.createdAt.toISOString(),
+      guest: {
+        id: r.user?.id ?? r.userId,
+        name: r.user?.name ?? "-",
+        email: r.user?.email ?? "-",
+      },
+      room: {
+        id: r.room?.id ?? r.roomId,
+        roomNumber: r.room?.roomNumber ?? "-",
+        name: r.room?.name ?? "-",
+      },
+      bookingCode: r.reservation?.bookingCode ?? "-",
+    }));
+  }
+
+  async toggleReviewVisibility(id: number, isVisible: boolean) {
+    const existing = await this.prisma.review.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new AppError(404, "Ulasan tidak ditemukan");
+    }
+
+    const updated = await this.prisma.review.update({
+      where: { id },
+      data: { isVisible },
+    });
+
+    return {
+      id: updated.id,
+      isVisible: updated.isVisible,
+    };
+  }
+
+  async deleteReview(id: number) {
+    const existing = await this.prisma.review.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new AppError(404, "Ulasan tidak ditemukan");
+    }
+
+    await this.prisma.review.delete({ where: { id } });
+    return { id };
+  }
 }

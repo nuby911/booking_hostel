@@ -1,6 +1,7 @@
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import type { EmailGateway, EmailPayload } from "../src/config/email";
 import {
   computeMidtransSignature,
   type MidtransGateway,
@@ -76,6 +77,7 @@ async function loginAs(
 describe("Reservations & Payments API (Tahap 3)", () => {
   let prisma: MockPrismaClient;
   let midtransMock: ReturnType<typeof createMockMidtrans>;
+  let sentEmails: EmailPayload[];
   let app: ReturnType<typeof createApp>;
   let nadiaToken: string;
   let dimasToken: string;
@@ -85,7 +87,25 @@ describe("Reservations & Payments API (Tahap 3)", () => {
     prisma = createMockPrisma();
     await runSeed(prisma);
     midtransMock = createMockMidtrans();
-    app = createApp(prisma, midtransMock.gateway);
+    sentEmails = [];
+    const emailGateway: EmailGateway = {
+      isConfigured: () => true,
+      sendEmail: vi.fn(async (payload: EmailPayload) => {
+        sentEmails.push(payload);
+        return {
+          delivered: true,
+          provider: "resend" as const,
+          messageId: `mock-eticket-${sentEmails.length}`,
+        };
+      }),
+    };
+    app = createApp(
+      prisma,
+      midtransMock.gateway,
+      undefined,
+      undefined,
+      emailGateway
+    );
     nadiaToken = await loginAs(
       app,
       "nadia.putri@example.com",
@@ -437,5 +457,91 @@ describe("Reservations & Payments API (Tahap 3)", () => {
     expect(paidRes.body.data.paymentStatus).toBe("paid");
     expect(paidRes.body.data.reservationStatus).toBe("confirmed");
     expect(paidRes.body.data.paymentMethod).toBe("qris");
+  });
+
+  it("sends E-Ticket email once on payment settlement and supports authorized resend", async () => {
+    const created = await request(app)
+      .post("/api/reservations")
+      .set("Authorization", `Bearer ${nadiaToken}`)
+      .send({
+        roomId: 3,
+        checkIn: futureDate(100),
+        checkOut: futureDate(102),
+        guestCount: 2,
+      })
+      .expect(201);
+
+    const bookingCode = created.body.data.reservation.bookingCode as string;
+    const orderId = created.body.data.payment.orderId as string;
+    const grossAmount = `${created.body.data.payment.amount}.00`;
+    const statusCode = "200";
+    const validSig = computeMidtransSignature(
+      orderId,
+      statusCode,
+      grossAmount,
+      TEST_SERVER_KEY
+    );
+
+    // Pending reservation cannot resend E-Ticket yet
+    await request(app)
+      .post(`/api/reservations/${bookingCode}/resend-email`)
+      .set("Authorization", `Bearer ${nadiaToken}`)
+      .expect(400);
+
+    expect(sentEmails).toHaveLength(0);
+
+    // Webhook settlement sends E-Ticket email once
+    await request(app)
+      .post("/api/payments/webhook")
+      .send({
+        order_id: orderId,
+        status_code: statusCode,
+        gross_amount: grossAmount,
+        signature_key: validSig,
+        transaction_status: "settlement",
+        transaction_id: "mt-txn-eticket-1",
+        payment_type: "qris",
+      })
+      .expect(200);
+
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toBe("nadia.putri@example.com");
+    expect(sentEmails[0].subject).toContain(bookingCode);
+    expect(sentEmails[0].html).toContain(bookingCode);
+
+    // Duplicate webhook must NOT send another email
+    await request(app)
+      .post("/api/payments/webhook")
+      .send({
+        order_id: orderId,
+        status_code: statusCode,
+        gross_amount: grossAmount,
+        signature_key: validSig,
+        transaction_status: "settlement",
+        transaction_id: "mt-txn-eticket-1",
+        payment_type: "qris",
+      })
+      .expect(200);
+
+    expect(sentEmails).toHaveLength(1);
+
+    // Another guest cannot resend Nadia's E-Ticket
+    await request(app)
+      .post(`/api/reservations/${bookingCode}/resend-email`)
+      .set("Authorization", `Bearer ${dimasToken}`)
+      .expect(403);
+
+    // Owner can manually resend E-Ticket once confirmed
+    const resendRes = await request(app)
+      .post(`/api/reservations/${bookingCode}/resend-email`)
+      .set("Authorization", `Bearer ${nadiaToken}`)
+      .expect(200);
+
+    expect(resendRes.body.data).toEqual({
+      sentTo: "nadia.putri@example.com",
+      delivered: true,
+      provider: "resend",
+    });
+    expect(sentEmails).toHaveLength(2);
   });
 });

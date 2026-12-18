@@ -4,6 +4,7 @@ import { sendSuccess } from "../../utils/response";
 import type {
   ListRoomsQuery,
   RoomAvailabilityQuery,
+  RoomCalendarQuery,
   RoomIdParams,
 } from "./rooms.schema";
 import type { RoomsService } from "./rooms.service";
@@ -54,6 +55,27 @@ export class RoomsController {
         params.id,
         query.checkIn,
         query.checkOut
+      );
+      sendSuccess(res, result, "OK", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  calendar = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params, query } = getValidated<
+        unknown,
+        RoomCalendarQuery,
+        RoomIdParams
+      >(res);
+      const result = await this.roomsService.getRoomCalendar(
+        params.id,
+        query.month
       );
       sendSuccess(res, result, "OK", 200);
     } catch (err) {

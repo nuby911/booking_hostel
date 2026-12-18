@@ -5,6 +5,7 @@ import type {
   Facility,
   Room,
   RoomAvailability,
+  RoomCalendar,
   RoomDetail,
   RoomFilterParams,
 } from "@/types";
@@ -98,6 +99,30 @@ export function useRoomAvailability(
       return res.data;
     },
     enabled: isValidId && validRange,
+  });
+}
+
+const MONTH_PARAM_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function useRoomCalendar(
+  id: number | string | undefined,
+  month: string,
+) {
+  const numericId = typeof id === "string" ? Number(id) : id;
+  const isValidId =
+    numericId !== undefined && Number.isInteger(numericId) && numericId > 0;
+  const isValidMonth = MONTH_PARAM_REGEX.test(month);
+
+  return useQuery({
+    queryKey: ["room-calendar", numericId, month],
+    queryFn: async () => {
+      const res = await api.get<RoomCalendar>(`/rooms/${numericId}/calendar`, {
+        params: { month },
+      });
+      return res.data;
+    },
+    enabled: isValidId && isValidMonth,
+    staleTime: 60 * 1000,
   });
 }
 

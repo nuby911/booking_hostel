@@ -1,10 +1,12 @@
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import express from "express";
 import jwt from "jsonwebtoken";
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runSeed } from "../prisma/seed-data";
 import { createApp } from "../src/app";
+import type { EmailGateway, EmailPayload } from "../src/config/email";
 import { env } from "../src/config/env";
 import { requireAdmin, requireAuth } from "../src/middlewares/auth.middleware";
 import { sendSuccess } from "../src/utils/response";
@@ -282,6 +284,145 @@ describe("Auth API (/api/auth) & Auth Middlewares", () => {
       expect(adminRes.status).toBe(200);
       expect(adminRes.body.success).toBe(true);
       expect(adminRes.body.data.user.role).toBe("admin");
+    });
+  });
+
+  describe("Forgot & Reset Password Flow", () => {
+    let sentEmails: EmailPayload[];
+    let emailApp: ReturnType<typeof createApp>;
+
+    beforeEach(() => {
+      sentEmails = [];
+      const mockEmailGateway: EmailGateway = {
+        isConfigured: () => true,
+        sendEmail: vi.fn(async (payload: EmailPayload) => {
+          sentEmails.push(payload);
+          return {
+            delivered: true,
+            provider: "resend" as const,
+            messageId: `mock-msg-${sentEmails.length}`,
+          };
+        }),
+      };
+      emailApp = createApp(
+        mockPrisma,
+        undefined,
+        undefined,
+        undefined,
+        mockEmailGateway
+      );
+    });
+
+    it("returns generic 200 without sending email for unknown address (anti-enumeration)", async () => {
+      const res = await request(emailApp)
+        .post("/api/auth/forgot-password")
+        .send({ email: "tidak.ada@example.com" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.message).toContain("tautan reset password");
+      expect(sentEmails).toHaveLength(0);
+      expect(mockPrisma.__store.passwordResetTokens).toHaveLength(0);
+    });
+
+    it("stores SHA-256 hash (not raw token), verifies token, resets password single-use, and updates login credentials", async () => {
+      const forgotRes = await request(emailApp)
+        .post("/api/auth/forgot-password")
+        .send({ email: "nadia.putri@example.com" });
+
+      expect(forgotRes.status).toBe(200);
+      expect(forgotRes.body.success).toBe(true);
+      expect(sentEmails).toHaveLength(1);
+      expect(sentEmails[0].to).toBe("nadia.putri@example.com");
+
+      const tokenMatch = /\/reset-password\?token=([a-f0-9]{64})/.exec(
+        sentEmails[0].text
+      );
+      expect(tokenMatch).not.toBeNull();
+      const rawToken = tokenMatch![1];
+
+      // Stored token must be SHA-256 hash, never raw token
+      expect(mockPrisma.__store.passwordResetTokens).toHaveLength(1);
+      const storedRecord = mockPrisma.__store.passwordResetTokens[0];
+      expect(storedRecord.tokenHash).not.toBe(rawToken);
+      expect(storedRecord.tokenHash).toBe(
+        crypto.createHash("sha256").update(rawToken).digest("hex")
+      );
+
+      // Verify valid & invalid tokens
+      const validVerify = await request(emailApp).get(
+        `/api/auth/reset-password/verify?token=${rawToken}`
+      );
+      expect(validVerify.status).toBe(200);
+      expect(validVerify.body.data).toEqual({ valid: true });
+
+      const invalidVerify = await request(emailApp).get(
+        "/api/auth/reset-password/verify?token=00000000000000000000000000000000"
+      );
+      expect(invalidVerify.status).toBe(200);
+      expect(invalidVerify.body.data).toEqual({ valid: false });
+
+      // Reset password succeeds
+      const resetRes = await request(emailApp)
+        .post("/api/auth/reset-password")
+        .send({
+          token: rawToken,
+          newPassword: "NewSecurePassword123!",
+        });
+      expect(resetRes.status).toBe(200);
+      expect(resetRes.body.data).toEqual({ reset: true });
+      // Confirmation email also sent
+      expect(sentEmails).toHaveLength(2);
+
+      // Re-using same token fails (single-use)
+      const reuseRes = await request(emailApp)
+        .post("/api/auth/reset-password")
+        .send({
+          token: rawToken,
+          newPassword: "AnotherPassword123!",
+        });
+      expect(reuseRes.status).toBe(400);
+
+      // Old password no longer works; new password works
+      const oldLogin = await request(emailApp).post("/api/auth/login").send({
+        email: "nadia.putri@example.com",
+        password: "GuestHostelia123!",
+      });
+      expect(oldLogin.status).toBe(401);
+
+      const newLogin = await request(emailApp).post("/api/auth/login").send({
+        email: "nadia.putri@example.com",
+        password: "NewSecurePassword123!",
+      });
+      expect(newLogin.status).toBe(200);
+    });
+
+    it("rejects expired reset tokens with 400", async () => {
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const nadia = mockPrisma.__store.users.find(
+        (u) => u.email === "nadia.putri@example.com"
+      )!;
+      await mockPrisma.passwordResetToken.create({
+        data: {
+          userId: nadia.id,
+          tokenHash: crypto.createHash("sha256").update(rawToken).digest("hex"),
+          expiresAt: new Date(Date.now() - 60_000),
+        },
+      });
+
+      const verifyRes = await request(emailApp).get(
+        `/api/auth/reset-password/verify?token=${rawToken}`
+      );
+      expect(verifyRes.status).toBe(200);
+      expect(verifyRes.body.data).toEqual({ valid: false });
+
+      const resetRes = await request(emailApp)
+        .post("/api/auth/reset-password")
+        .send({
+          token: rawToken,
+          newPassword: "ExpiredPassword123!",
+        });
+      expect(resetRes.status).toBe(400);
     });
   });
 });
