@@ -199,7 +199,22 @@ export const roomCalendarQuerySchema = z.object({
   ),
 });
 
+export const searchRoomsQuerySchema = z.object({
+  q: z.preprocess(emptyToUndefined, z.string().trim().max(120).optional()),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+  guests: z.preprocess(
+    parseQueryNumber,
+    z.number().int().min(1).optional()
+  ),
+  maxPrice: z.preprocess(
+    parseQueryNumber,
+    z.number().finite().min(0).optional()
+  ),
+});
+
 export type ListRoomsQuery = z.infer<typeof listRoomsQuerySchema>;
+export type SearchRoomsQuery = z.infer<typeof searchRoomsQuerySchema>;
 export type RoomIdParams = z.infer<typeof roomIdParamsSchema>;
 export type RoomAvailabilityQuery = z.infer<typeof roomAvailabilityQuerySchema>;
 export type RoomCalendarQuery = z.infer<typeof roomCalendarQuerySchema>;

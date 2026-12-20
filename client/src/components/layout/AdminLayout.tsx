@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   Settings,
+  ShieldCheck,
   Sparkles,
   Star,
   X,
@@ -28,6 +29,7 @@ const ADMIN_NAV = [
   { to: "/admin/faqs", label: "FAQ", icon: HelpCircle, end: false },
   { to: "/admin/reports", label: "Laporan", icon: BarChart3, end: false },
   { to: "/admin/settings", label: "Pengaturan", icon: Settings, end: false },
+  { to: "/admin/enterprise", label: "Enterprise", icon: ShieldCheck, end: false },
 ];
 
 export function AdminLayout() {

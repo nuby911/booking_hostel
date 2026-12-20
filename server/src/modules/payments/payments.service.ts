@@ -16,6 +16,8 @@ import {
 } from "../../config/midtrans";
 import type { AuthUser } from "../../middlewares/auth.middleware";
 import { AppError } from "../../middlewares/error.middleware";
+import { recordAuditLog } from "../../utils/security";
+import { dispatchOutboundWebhook } from "../enterprise/integrations.service";
 import type { MidtransWebhookInput } from "./payments.schema";
 
 export interface PaymentStatusResultDto {
@@ -133,6 +135,25 @@ export class PaymentsService {
           err
         );
       }
+
+      void recordAuditLog(this.prisma, {
+        tableName: "payments",
+        recordId: result.updatedPayment.id,
+        action: "UPDATE",
+        oldData: { status: payment.status },
+        newData: {
+          status: "paid",
+          orderId: result.updatedPayment.orderId,
+          bookingCode: payment.reservation.bookingCode,
+        },
+      }).catch(() => {});
+
+      void dispatchOutboundWebhook(this.prisma, "payment.paid", {
+        orderId: result.updatedPayment.orderId,
+        bookingCode: payment.reservation.bookingCode,
+        paymentMethod: result.updatedPayment.paymentMethod,
+        paidAt: result.updatedPayment.paidAt?.toISOString() ?? null,
+      }).catch(() => {});
     }
 
     return {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validatePasswordPolicy } from "../../utils/security";
 
 const preprocessOptionalPhone = (val: unknown): unknown => {
   if (val === undefined) return undefined;
@@ -19,6 +20,17 @@ const optionalPhoneSchema = z.preprocess(
     .optional()
 );
 
+const strongPasswordSchema = z
+  .string({ required_error: "Password wajib diisi" })
+  .min(8, "Password minimal 8 karakter")
+  .max(100, "Password maksimal 100 karakter")
+  .superRefine((pw, ctx) => {
+    const err = validatePasswordPolicy(pw);
+    if (err) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }
+  });
+
 export const registerSchema = z.object({
   name: z
     .string({ required_error: "Nama wajib diisi" })
@@ -32,10 +44,9 @@ export const registerSchema = z.object({
     .email("Format email tidak valid")
     .max(120, "Email maksimal 120 karakter"),
   phone: optionalPhoneSchema,
-  password: z
-    .string({ required_error: "Password wajib diisi" })
-    .min(6, "Password minimal 6 karakter")
-    .max(100, "Password maksimal 100 karakter"),
+  password: strongPasswordSchema,
+  consentVersion: z.string().trim().max(30).optional(),
+  requireEmailVerification: z.boolean().optional(),
 });
 
 export const loginSchema = z.object({
@@ -48,6 +59,7 @@ export const loginSchema = z.object({
   password: z
     .string({ required_error: "Password wajib diisi" })
     .min(1, "Password wajib diisi"),
+  deviceName: z.string().trim().max(120).optional(),
 });
 
 export const updateMeSchema = z
@@ -87,10 +99,42 @@ export const resetPasswordSchema = z.object({
     .trim()
     .min(16, "Token tidak valid")
     .max(128, "Token tidak valid"),
-  newPassword: z
-    .string({ required_error: "Password baru wajib diisi" })
-    .min(6, "Password minimal 6 karakter")
-    .max(100, "Password maksimal 100 karakter"),
+  newPassword: strongPasswordSchema,
+});
+
+export const changePasswordSchema = z.object({
+  oldPassword: z
+    .string({ required_error: "Password lama wajib diisi" })
+    .min(1, "Password lama wajib diisi"),
+  newPassword: strongPasswordSchema,
+});
+
+export const twoFactorVerifySchema = z.object({
+  challengeToken: z.string().min(16, "Token tantangan tidak valid"),
+  code: z.string().trim().regex(/^\d{6}$/, "Kode OTP harus 6 digit angka"),
+  deviceName: z.string().trim().max(120).optional(),
+});
+
+export const magicLinkVerifySchema = z.object({
+  token: z.string().trim().min(16, "Token tidak valid").max(128),
+  deviceName: z.string().trim().max(120).optional(),
+});
+
+export const googleLoginSchema = z.object({
+  idToken: z.string().trim().min(10, "Token Google tidak valid"),
+  deviceName: z.string().trim().max(120).optional(),
+});
+
+export const sessionIdParamSchema = z.object({
+  id: z.coerce.number().int().positive("ID sesi tidak valid"),
+});
+
+export const consentSchema = z.object({
+  policyVersion: z.string().trim().min(1).max(30).default("v1.0-2026"),
+});
+
+export const deletionRequestSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
 });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
@@ -99,3 +143,7 @@ export type UpdateMeInput = z.infer<typeof updateMeSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type VerifyResetTokenQuery = z.infer<typeof verifyResetTokenQuerySchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type TwoFactorVerifyInput = z.infer<typeof twoFactorVerifySchema>;
+export type MagicLinkVerifyInput = z.infer<typeof magicLinkVerifySchema>;
+export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;

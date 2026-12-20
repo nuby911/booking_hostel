@@ -63,7 +63,7 @@ export class AdminController {
   };
 
   updateRoom = async (
-    _req: Request,
+    req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> => {
@@ -73,8 +73,91 @@ export class AdminController {
         unknown,
         { id: number }
       >(res);
-      const data = await this.service.updateRoom(params.id, body);
+      const data = await this.service.updateRoom(params.id, body, req.user?.id);
       sendSuccess(res, data, "Kamar diperbarui", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  softDeleteRoom = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params } = getValidated<unknown, unknown, { id: number }>(res);
+      const data = await this.service.softDeleteRoom(params.id, req.user?.id);
+      sendSuccess(res, data, "Kamar diarsipkan (soft delete)", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  restoreRoom = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params } = getValidated<unknown, unknown, { id: number }>(res);
+      const data = await this.service.restoreRoom(params.id, req.user?.id);
+      sendSuccess(res, data, "Kamar dipulihkan", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  listRoomVersions = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params } = getValidated<unknown, unknown, { id: number }>(res);
+      const data = await this.service.listRoomVersions(params.id);
+      sendSuccess(res, data, "OK", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  rollbackRoomVersion = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { params } = getValidated<unknown, unknown, { id: number; versionId: number }>(res);
+      const data = await this.service.rollbackRoomVersion(params.id, params.versionId, req.user?.id);
+      sendSuccess(res, data, "Versi kamar dipulihkan", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  importRoomsCsv = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const { body } = getValidated<{ csvContent: string }>(res);
+      const data = await this.service.importRoomsFromCsv(body.csvContent, req.user?.id);
+      sendSuccess(res, data, "Impor kamar CSV berhasil", 201);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  listFacilitiesTree = async (
+    _req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      const data = await this.service.listFacilitiesTree();
+      sendSuccess(res, data, "OK", 200);
     } catch (err) {
       next(err);
     }
@@ -239,7 +322,7 @@ export class AdminController {
   };
 
   checkin = async (
-    _req: Request,
+    req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> => {
@@ -249,7 +332,7 @@ export class AdminController {
         unknown,
         { id: number }
       >(res);
-      const data = await this.service.checkinReservation(params.id, body);
+      const data = await this.service.checkinReservation(params.id, body, req.user?.id);
       sendSuccess(res, data, "Check-in berhasil", 200);
     } catch (err) {
       next(err);
@@ -257,13 +340,13 @@ export class AdminController {
   };
 
   checkout = async (
-    _req: Request,
+    req: Request,
     res: Response,
     next: NextFunction
   ): Promise<void> => {
     try {
       const { params } = getValidated<unknown, unknown, { id: number }>(res);
-      const data = await this.service.checkoutReservation(params.id);
+      const data = await this.service.checkoutReservation(params.id, req.user?.id);
       sendSuccess(res, data, "Check-out berhasil", 200);
     } catch (err) {
       next(err);

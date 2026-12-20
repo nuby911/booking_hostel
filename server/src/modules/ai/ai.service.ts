@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { Prisma, PrismaClient, ReservationStatus } from "@prisma/client";
+import { env } from "../../config/env";
 import type {
   AiGateway,
   GeminiContent,
@@ -13,6 +14,7 @@ import {
   hasDateOverlap,
   tryParseUtcDate,
 } from "../../utils/date";
+import { AiEnterpriseService } from "./ai-enterprise.service";
 import type { ChatRequestInput } from "./ai.schema";
 
 export interface RecommendedRoomCardDto {
@@ -39,6 +41,8 @@ export interface AiChatResultDto {
   sessionToken: string;
   reply: string;
   recommendedRooms: RecommendedRoomCardDto[];
+  requiresConfirmation?: boolean;
+  pendingAction?: string;
 }
 
 export interface AiSessionHistoryDto {
@@ -90,6 +94,34 @@ const AI_TOOLS: GeminiFunctionDeclaration[] = [
     parameters: {
       type: "OBJECT",
       properties: {},
+    },
+  },
+  {
+    name: "semantic_faq_search",
+    description:
+      "Mencari FAQ dan detail kamar yang paling relevan berdasarkan kemiripan semantik pertanyaan tamu.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        query: {
+          type: "STRING",
+          description: "Pertanyaan atau kata kunci pencarian tamu",
+        },
+      },
+    },
+  },
+  {
+    name: "get_analytics_summary",
+    description:
+      "Mengambil metrik ringkasan read-only resmi HOSTELIA (jumlah kamar aktif, pendapatan lunas, status reservasi) untuk admin terautentikasi.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        question: {
+          type: "STRING",
+          description: "Pertanyaan analitik admin",
+        },
+      },
     },
   },
 ];
@@ -320,6 +352,10 @@ export class AiService {
     input: ChatRequestInput,
     user?: AuthUser
   ): Promise<AiChatResultDto> {
+    const startedAt = Date.now();
+    const enterprise = new AiEnterpriseService(this.prisma);
+    await enterprise.checkAndConsumeQuota(user?.id);
+
     const token = input.guestToken || crypto.randomUUID();
 
     let session = await this.prisma.chatSession.findUnique({
@@ -354,6 +390,34 @@ export class AiService {
       },
     });
 
+    // Human-in-the-loop safety gate for transactional actions
+    const hitl = enterprise.detectHitlConfirmationNeed(input.message);
+    if (hitl.requiresConfirmation && hitl.promptMessage) {
+      await this.prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          sender: "assistant",
+          message: hitl.promptMessage,
+        },
+      });
+      await enterprise.recordLog({
+        sessionId: session.id,
+        userId: user?.id ?? null,
+        model: env.GEMINI_MODEL,
+        rawPrompt: input.message,
+        toolsCalled: ["hitl_gate"],
+        status: "success",
+        latencyMs: Date.now() - startedAt,
+      });
+      return {
+        sessionToken: session.guestToken,
+        reply: hitl.promptMessage,
+        recommendedRooms: [],
+        requiresConfirmation: true,
+        pendingAction: hitl.action,
+      };
+    }
+
     const recentHistory = priorMessages.slice(-CONTEXT_MESSAGE_LIMIT);
     const contents: GeminiContent[] = recentHistory.map((m) => ({
       role: m.sender === "user" ? "user" : "model",
@@ -369,98 +433,150 @@ export class AiService {
 
     let recommendedRooms: RecommendedRoomCardDto[] = [];
     let finalReply = "";
+    const toolsCalled: string[] = [];
 
-    for (let step = 0; step < MAX_TOOL_ITERATIONS; step++) {
-      const turn = await this.ai.generateTurn({
-        systemInstruction,
-        contents,
-        tools: AI_TOOLS,
-        temperature: 0.3,
-      });
+    try {
+      for (let step = 0; step < MAX_TOOL_ITERATIONS; step++) {
+        const turn = await this.ai.generateTurn({
+          systemInstruction,
+          contents,
+          tools: AI_TOOLS,
+          temperature: 0.3,
+        });
 
-      if (turn.functionCalls.length === 0) {
-        finalReply = turn.text;
-        break;
-      }
+        if (turn.functionCalls.length === 0) {
+          finalReply = turn.text;
+          break;
+        }
 
-      // Preserve exact raw model parts (including Gemini 3.x thoughtSignature)
-      contents.push({
-        role: "model",
-        parts:
-          turn.rawModelParts.length > 0
-            ? turn.rawModelParts
-            : turn.functionCalls.map((fc) => ({
-                functionCall: { name: fc.name, args: fc.args },
-              })),
-      });
+        // Preserve exact raw model parts (including Gemini 3.x thoughtSignature)
+        contents.push({
+          role: "model",
+          parts:
+            turn.rawModelParts.length > 0
+              ? turn.rawModelParts
+              : turn.functionCalls.map((fc) => ({
+                  functionCall: { name: fc.name, args: fc.args },
+                })),
+        });
 
-      const responseParts: GeminiPart[] = [];
-      for (const fc of turn.functionCalls) {
-        if (fc.name === "search_available_rooms") {
-          const searchResult = await this.runSearchRoomsTool(fc.args);
-          recommendedRooms = searchResult.cards;
-          responseParts.push({
-            functionResponse: {
-              name: fc.name,
-              response: searchResult.toolPayload,
-            },
-          });
-        } else if (fc.name === "get_hostel_knowledge") {
-          const kb = await this.runHostelKnowledgeTool();
-          responseParts.push({
-            functionResponse: {
-              name: fc.name,
-              response: kb,
-            },
-          });
-        } else {
-          responseParts.push({
-            functionResponse: {
-              name: fc.name,
-              response: { error: `Unknown tool: ${fc.name}` },
-            },
-          });
+        const responseParts: GeminiPart[] = [];
+        for (const fc of turn.functionCalls) {
+          toolsCalled.push(fc.name);
+          if (fc.name === "search_available_rooms") {
+            const searchResult = await this.runSearchRoomsTool(fc.args);
+            recommendedRooms = searchResult.cards;
+            responseParts.push({
+              functionResponse: {
+                name: fc.name,
+                response: searchResult.toolPayload,
+              },
+            });
+          } else if (fc.name === "get_hostel_knowledge") {
+            const kb = await this.runHostelKnowledgeTool();
+            responseParts.push({
+              functionResponse: {
+                name: fc.name,
+                response: kb,
+              },
+            });
+          } else if (fc.name === "semantic_faq_search") {
+            const qStr = typeof fc.args.query === "string" ? fc.args.query : input.message;
+            const matches = await enterprise.semanticSearch(qStr);
+            responseParts.push({
+              functionResponse: {
+                name: fc.name,
+                response: { matches },
+              },
+            });
+          } else if (fc.name === "get_analytics_summary") {
+            if (user?.role !== "admin") {
+              responseParts.push({
+                functionResponse: {
+                  name: fc.name,
+                  response: { error: "Akses analitik hanya tersedia untuk admin." },
+                },
+              });
+            } else {
+              const qStr = typeof fc.args.question === "string" ? fc.args.question : input.message;
+              const analytics = await enterprise.runReadOnlyNlAnalytics(qStr);
+              responseParts.push({
+                functionResponse: {
+                  name: fc.name,
+                  response: analytics,
+                },
+              });
+            }
+          } else {
+            responseParts.push({
+              functionResponse: {
+                name: fc.name,
+                response: { error: `Unknown tool: ${fc.name}` },
+              },
+            });
+          }
+        }
+
+        contents.push({
+          role: "user",
+          parts: responseParts,
+        });
+
+        if (step === MAX_TOOL_ITERATIONS - 1 && !finalReply) {
+          finalReply =
+            recommendedRooms.length > 0
+              ? `Berikut ${recommendedRooms.length} rekomendasi kamar yang sesuai dengan kriteria Anda.`
+              : "Maaf, saya belum menemukan informasi yang sesuai. Silakan coba pertanyaan lain.";
         }
       }
 
-      contents.push({
-        role: "user",
-        parts: responseParts,
-      });
-
-      // Fallback text if model hits max iteration right after a tool call
-      if (step === MAX_TOOL_ITERATIONS - 1 && !finalReply) {
+      if (!finalReply) {
         finalReply =
           recommendedRooms.length > 0
-            ? `Berikut ${recommendedRooms.length} rekomendasi kamar yang sesuai dengan kriteria Anda.`
-            : "Maaf, saya belum menemukan informasi yang sesuai. Silakan coba pertanyaan lain.";
+            ? `Ditemukan ${recommendedRooms.length} kamar privat yang sesuai. Silakan pilih dari kartu di bawah ini.`
+            : "Maaf, saya belum bisa memproses pertanyaan tersebut saat ini.";
       }
-    }
 
-    if (!finalReply) {
-      finalReply =
-        recommendedRooms.length > 0
-          ? `Ditemukan ${recommendedRooms.length} kamar privat yang sesuai. Silakan pilih dari kartu di bawah ini.`
-          : "Maaf, saya belum bisa memproses pertanyaan tersebut saat ini.";
-    }
+      await this.prisma.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          sender: "assistant",
+          message: finalReply,
+          recommendedRoomsJson:
+            recommendedRooms.length > 0
+              ? (recommendedRooms as unknown as Prisma.InputJsonValue)
+              : undefined,
+        },
+      });
 
-    await this.prisma.chatMessage.create({
-      data: {
+      await enterprise.recordLog({
         sessionId: session.id,
-        sender: "assistant",
-        message: finalReply,
-        recommendedRoomsJson:
-          recommendedRooms.length > 0
-            ? (recommendedRooms as unknown as Prisma.InputJsonValue)
-            : undefined,
-      },
-    });
+        userId: user?.id ?? null,
+        model: env.GEMINI_MODEL,
+        rawPrompt: input.message,
+        toolsCalled,
+        status: "success",
+        latencyMs: Date.now() - startedAt,
+      });
 
-    return {
-      sessionToken: session.guestToken,
-      reply: finalReply,
-      recommendedRooms,
-    };
+      return {
+        sessionToken: session.guestToken,
+        reply: finalReply,
+        recommendedRooms,
+      };
+    } catch (err) {
+      await enterprise.recordLog({
+        sessionId: session.id,
+        userId: user?.id ?? null,
+        model: env.GEMINI_MODEL,
+        rawPrompt: input.message,
+        toolsCalled,
+        status: "error",
+        errorMessage: err instanceof Error ? err.message : "AI Error",
+        latencyMs: Date.now() - startedAt,
+      });
+      throw err;
+    }
   }
 
   async getSessionHistory(guestToken: string): Promise<AiSessionHistoryDto> {

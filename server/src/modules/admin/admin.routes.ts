@@ -9,11 +9,13 @@ import {
   adminPaymentsQuerySchema,
   adminReportsQuerySchema,
   adminReservationsQuerySchema,
+  bulkCsvRoomsSchema,
   checkinSchema,
   createFacilitySchema,
   createFaqSchema,
   createRoomSchema,
   idParamSchema,
+  rollbackVersionParamSchema,
   roomImageParamSchema,
   toggleReviewVisibilitySchema,
   updateFacilitySchema,
@@ -39,10 +41,19 @@ export function createAdminRouter(
   // Rooms
   router.get("/rooms", controller.listRooms);
   router.post("/rooms", validate({ body: createRoomSchema }), controller.createRoom);
+  router.post("/rooms/import-csv", validate({ body: bulkCsvRoomsSchema }), controller.importRoomsCsv);
   router.patch(
     "/rooms/:id",
     validate({ params: idParamSchema, body: updateRoomSchema }),
     controller.updateRoom
+  );
+  router.patch("/rooms/:id/soft-delete", validate({ params: idParamSchema }), controller.softDeleteRoom);
+  router.patch("/rooms/:id/restore", validate({ params: idParamSchema }), controller.restoreRoom);
+  router.get("/rooms/:id/versions", validate({ params: idParamSchema }), controller.listRoomVersions);
+  router.post(
+    "/rooms/:id/versions/:versionId/rollback",
+    validate({ params: rollbackVersionParamSchema }),
+    controller.rollbackRoomVersion
   );
   router.delete(
     "/rooms/:id",
@@ -70,6 +81,7 @@ export function createAdminRouter(
 
   // Facilities
   router.get("/facilities", controller.listFacilities);
+  router.get("/facilities/tree", controller.listFacilitiesTree);
   router.post(
     "/facilities",
     validate({ body: createFacilitySchema }),

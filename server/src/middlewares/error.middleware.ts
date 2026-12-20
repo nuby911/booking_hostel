@@ -1,3 +1,4 @@
+import type { PrismaClient } from "@prisma/client";
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { env } from "../config/env";
@@ -26,7 +27,7 @@ export function notFoundHandler(_req: Request, res: Response): Response {
 
 export function errorHandler(
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ): Response | void {
@@ -34,7 +35,32 @@ export function errorHandler(
     return next(err);
   }
 
+  const persistErrorLog = (statusCode: number, message: string) => {
+    const prisma = req.app?.locals?.prisma as PrismaClient | undefined;
+    if (!prisma?.errorLog?.create) return;
+    const stack = err instanceof Error ? err.stack?.slice(0, 2000) ?? null : null;
+    void prisma.errorLog
+      .create({
+        data: {
+          userId: req.user?.id ?? null,
+          method: req.method.slice(0, 12),
+          path: (req.originalUrl || req.path).split("?")[0].slice(0, 180),
+          statusCode,
+          message: message.slice(0, 500),
+          stack,
+          context: {
+            ip: req.ip ?? null,
+            userAgent: req.get("user-agent")?.slice(0, 250) ?? null,
+          },
+        },
+      })
+      .catch(() => {});
+  };
+
   if (err instanceof AppError) {
+    if (err.status >= 500) {
+      persistErrorLog(err.status, err.message);
+    }
     return sendError(res, err.message, err.status, err.errors);
   }
 
@@ -63,6 +89,11 @@ export function errorHandler(
   ) {
     return sendError(res, "Data sudah terdaftar", 409);
   }
+
+  persistErrorLog(
+    500,
+    err instanceof Error ? err.message : "Terjadi kesalahan pada server"
+  );
 
   if (env.NODE_ENV !== "test") {
     console.error(err);

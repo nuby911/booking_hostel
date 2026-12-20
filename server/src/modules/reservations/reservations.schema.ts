@@ -38,6 +38,12 @@ export const createReservationSchema = z
       .max(500, "Catatan maksimal 500 karakter")
       .optional()
       .transform((v) => (v === "" ? undefined : v)),
+    promoCode: z
+      .string()
+      .trim()
+      .max(40, "Kode promo maksimal 40 karakter")
+      .optional()
+      .transform((v) => (v === "" ? undefined : v?.toUpperCase())),
   })
   .superRefine((data, ctx) => {
     const checkInDate = tryParseUtcDate(data.checkIn);
@@ -96,6 +102,26 @@ export const reservationIdParamSchema = z.object({
     .number()
     .int("ID reservasi tidak valid")
     .positive("ID reservasi tidak valid"),
+});
+
+export const commentIdParamSchema = z.object({
+  id: z.coerce.number().int().positive("ID reservasi tidak valid"),
+  commentId: z.coerce.number().int().positive("ID komentar tidak valid"),
+});
+
+export const attachmentInputSchema = z.object({
+  fileName: z.string().trim().min(1).max(160),
+  mimeType: z.string().trim().min(3).max(60),
+  fileSize: z.coerce.number().int().positive().max(5_000_000),
+  fileUrl: z.string().trim().url().max(1000),
+});
+
+export const reservationCommentSchema = z.object({
+  message: z.string().trim().min(1, "Komentar wajib diisi").max(1000),
+});
+
+export const cancelRequestSchema = z.object({
+  reason: z.string().trim().min(4, "Alasan pembatalan wajib diisi").max(400),
 });
 
 export type CreateReservationInput = z.infer<typeof createReservationSchema>;

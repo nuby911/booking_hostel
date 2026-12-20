@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ChevronUp, ChevronDown, AlertCircle } from "lucide-react";
+import { ChevronUp, ChevronDown, AlertCircle, Tag, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useCreateReservation } from "@/hooks/useReservations";
 import { useRoomAvailability } from "@/hooks/useRooms";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { SkeletonBox } from "@/components/common/LoadingSkeleton";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
   toDateInputValue,
 } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { RoomDetail } from "@/types";
+import type { PromoValidationResult, RoomDetail } from "@/types";
 
 export interface BookingBoxProps {
   room: RoomDetail;
@@ -61,6 +61,10 @@ export function BookingBox({
   const [internalCheckOut, setInternalCheckOut] = useState(defaultCheckOut);
   const [guests, setGuests] = useState(clampedInitialGuests);
   const [notes, setNotes] = useState("");
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<PromoValidationResult | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [validatingPromo, setValidatingPromo] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const createReservation = useCreateReservation();
@@ -138,6 +142,44 @@ export function BookingBox({
   const displayTotalPrice =
     availability?.totalPrice ??
     (hasValidRange ? displayNights * displayNightlyPrice : 0);
+  const finalPayableTotal =
+    appliedPromo && displayTotalPrice > 0
+      ? Math.max(1000, displayTotalPrice - appliedPromo.discountAmount)
+      : displayTotalPrice;
+
+  useEffect(() => {
+    setAppliedPromo(null);
+    setPromoError(null);
+  }, [checkIn, checkOut, room.id]);
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim().toUpperCase();
+    if (!code) return;
+    if (!hasValidRange || displayTotalPrice <= 0) {
+      setPromoError("Pilih tanggal menginap yang valid terlebih dahulu");
+      return;
+    }
+    setValidatingPromo(true);
+    setPromoError(null);
+    try {
+      const res = await api.post<PromoValidationResult>("/promos/validate", {
+        code,
+        nights: displayNights,
+        subtotal: displayTotalPrice,
+      });
+      setAppliedPromo(res.data);
+      setPromoInput(res.data.code);
+    } catch (err) {
+      setAppliedPromo(null);
+      if (err instanceof ApiError) {
+        setPromoError(err.message);
+      } else {
+        setPromoError("Gagal memvalidasi kode promo");
+      }
+    } finally {
+      setValidatingPromo(false);
+    }
+  };
 
   const badgeStatus = isMaintenance
     ? "maintenance"
@@ -170,6 +212,7 @@ export function BookingBox({
         checkOut,
         guestCount: guests,
         notes: notes.trim() || undefined,
+        promoCode: appliedPromo?.code,
       });
       setMobileSheetOpen(false);
       navigate(`/checkout/${encodeURIComponent(result.reservation.bookingCode)}`, {
@@ -265,6 +308,61 @@ export function BookingBox({
         />
       </div>
 
+      <div className="space-y-1.5">
+        <label
+          htmlFor={`${idPrefix}-promo`}
+          className="block text-xs font-medium text-[#525252]"
+        >
+          Kode Promo (opsional)
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id={`${idPrefix}-promo`}
+            type="text"
+            maxLength={40}
+            placeholder="Mis. HOSTELIA10"
+            value={promoInput}
+            onChange={(e) => {
+              setPromoInput(e.target.value.toUpperCase());
+              setPromoError(null);
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void handleApplyPromo()}
+            disabled={!promoInput.trim() || validatingPromo}
+            isLoading={validatingPromo}
+            className="shrink-0"
+          >
+            Terapkan
+          </Button>
+        </div>
+        {appliedPromo ? (
+          <div className="flex items-center justify-between rounded-[6px] border border-[#BBF7D0] bg-[#F0FDF4] px-2.5 py-1.5 text-xs text-[#15803D]">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+              {appliedPromo.code} — {appliedPromo.name}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setAppliedPromo(null);
+                setPromoInput("");
+              }}
+              aria-label="Hapus promo"
+              className="text-[#15803D] hover:text-[#0A0A0A]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
+        {promoError ? (
+          <p className="text-xs text-[#B91C1C]">{promoError}</p>
+        ) : null}
+      </div>
+
       {hasValidRange ? (
         <div className="space-y-2 rounded-[8px] border border-[#E5E7EB] bg-[#F8FAFC] p-3.5 text-sm">
           {isCheckingAvailability ? (
@@ -282,10 +380,18 @@ export function BookingBox({
                   {formatRupiah(displayTotalPrice)}
                 </span>
               </div>
+              {appliedPromo ? (
+                <div className="flex items-center justify-between gap-2 text-[#15803D] tabular-nums">
+                  <span>Diskon ({appliedPromo.code})</span>
+                  <span className="font-medium">
+                    -{formatRupiah(appliedPromo.discountAmount)}
+                  </span>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-2 border-t border-[#E5E7EB] pt-2 tabular-nums">
                 <span className="font-semibold text-[#0A0A0A]">Total</span>
                 <span className="text-base font-bold text-[#0A0A0A]">
-                  {formatRupiah(displayTotalPrice)}
+                  {formatRupiah(finalPayableTotal)}
                 </span>
               </div>
             </>

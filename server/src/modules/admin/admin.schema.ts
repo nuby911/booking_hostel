@@ -82,12 +82,14 @@ export const createFacilitySchema = z.object({
     .min(1)
     .max(50)
     .default("check"),
+  parentId: z.coerce.number().int().positive().nullable().optional(),
 });
 
 export const updateFacilitySchema = z
   .object({
     name: z.string().trim().min(2).max(80).optional(),
     icon: z.string().trim().min(1).max(50).optional(),
+    parentId: z.coerce.number().int().positive().nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Minimal satu field harus diubah",
@@ -258,6 +260,15 @@ export const adminReportsQuerySchema = z
 
 export const toggleReviewVisibilitySchema = z.object({
   isVisible: z.boolean({ required_error: "Status tampil wajib diisi" }),
+});
+
+export const rollbackVersionParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  versionId: z.coerce.number().int().positive(),
+});
+
+export const bulkCsvRoomsSchema = z.object({
+  csvContent: z.string({ required_error: "Konten CSV wajib diisi" }).min(5),
 });
 
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;

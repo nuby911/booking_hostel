@@ -41,7 +41,15 @@ export function useCreateReservation() {
 
   return useMutation({
     mutationFn: async (payload: CreateReservationPayload) => {
-      const res = await api.post<CreateReservationResponse>("/reservations", payload);
+      const { idempotencyKey, ...body } = payload;
+      const key =
+        idempotencyKey ??
+        (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `idem-${Date.now()}`);
+      const res = await api.post<CreateReservationResponse>("/reservations", body, {
+        headers: { "Idempotency-Key": key },
+      });
       return res.data;
     },
     onSuccess: (data) => {

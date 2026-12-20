@@ -11,7 +11,15 @@ import {
   hasDateOverlap,
   parseUtcDate,
 } from "../../utils/date";
-import type { ListRoomsQuery } from "./rooms.schema";
+import type {
+  ListRoomsQuery,
+  SearchRoomsQuery,
+} from "./rooms.schema";
+
+const ROOM_SEARCH_CACHE = new WeakMap<
+  PrismaClient,
+  Map<string, { expiresAt: number; data: unknown }>
+>();
 
 export interface RoomImageDto {
   id: number;
@@ -201,6 +209,7 @@ export class RoomsService {
   async listRooms(query: ListRoomsQuery): Promise<RoomListItemDto[]> {
     const where: Prisma.RoomWhereInput = {
       status: "active",
+      deletedAt: null,
     };
 
     if (query.guests !== undefined) {
@@ -323,7 +332,7 @@ export class RoomsService {
       },
     });
 
-    if (!room) {
+    if (!room || room.deletedAt) {
       throw new AppError(404, "Kamar tidak ditemukan");
     }
 
@@ -352,6 +361,70 @@ export class RoomsService {
     };
   }
 
+  /**
+   * Ranked Full-Text Search with server-side pagination and 15-second per-client TTL cache.
+   */
+  async searchRoomsPaginated(query: SearchRoomsQuery) {
+    const cacheKey = JSON.stringify(query);
+    let clientCache = ROOM_SEARCH_CACHE.get(this.prisma);
+    if (!clientCache) {
+      clientCache = new Map();
+      ROOM_SEARCH_CACHE.set(this.prisma, clientCache);
+    }
+    const hit = clientCache.get(cacheKey);
+    if (hit && hit.expiresAt > Date.now()) {
+      return { ...(hit.data as Record<string, unknown>), cached: true };
+    }
+
+    const baseRooms = await this.listRooms({
+      guests: query.guests,
+      maxPrice: query.maxPrice,
+    });
+
+    const tokens = (query.q ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+
+    const ranked = baseRooms
+      .map((room) => {
+        if (tokens.length === 0) return { room, score: 1 };
+        const facText = room.facilities.map((f) => f.name).join(" ").toLowerCase();
+        const titleText = `${room.name} ${room.roomNumber}`.toLowerCase();
+        let score = 0;
+        for (const t of tokens) {
+          if (titleText.includes(t)) score += 3;
+          if (facText.includes(t)) score += 2;
+          if (room.slug.toLowerCase().includes(t)) score += 1;
+        }
+        return { room, score };
+      })
+      .filter((entry) => tokens.length === 0 || entry.score > 0)
+      .sort((a, b) => b.score - a.score || a.room.pricePerNight - b.room.pricePerNight);
+
+    const total = ranked.length;
+    const totalPages = Math.max(1, Math.ceil(total / query.limit));
+    const offset = (query.page - 1) * query.limit;
+    const items = ranked.slice(offset, offset + query.limit).map((e) => ({
+      ...e.room,
+      relevanceScore: e.score,
+    }));
+
+    const result = {
+      items,
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages,
+      },
+      cached: false,
+    };
+
+    clientCache.set(cacheKey, { expiresAt: Date.now() + 15_000, data: result });
+    return result;
+  }
+
   async checkAvailability(
     id: number,
     checkIn: string,
@@ -363,10 +436,11 @@ export class RoomsService {
         id: true,
         status: true,
         pricePerNight: true,
+        deletedAt: true,
       },
     });
 
-    if (!room) {
+    if (!room || room.deletedAt) {
       throw new AppError(404, "Kamar tidak ditemukan");
     }
 
@@ -430,10 +504,11 @@ export class RoomsService {
       select: {
         id: true,
         status: true,
+        deletedAt: true,
       },
     });
 
-    if (!room) {
+    if (!room || room.deletedAt) {
       throw new AppError(404, "Kamar tidak ditemukan");
     }
 

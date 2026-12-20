@@ -21,8 +21,9 @@ export class ReservationsController {
         throw new AppError(401, "Autentikasi diperlukan");
       }
       const { body } = getValidated<CreateReservationInput>(res);
-      const data = await this.service.createReservation(req.user.id, body);
-      sendSuccess(res, data, "Reservasi dibuat", 201);
+      const idempotencyKey = req.get("idempotency-key");
+      const data = await this.service.createReservation(req.user.id, body, idempotencyKey);
+      sendSuccess(res, data, data.idempotent ? "Reservasi idempoten dikembalikan" : "Reservasi dibuat", 201);
     } catch (err) {
       next(err);
     }
@@ -125,6 +126,80 @@ export class ReservationsController {
         req.user
       );
       sendSuccess(res, data, "E-tiket dikirim", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  requestCancelApproval = async (
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> => {
+    try {
+      if (!req.user) throw new AppError(401, "Autentikasi diperlukan");
+      const { params, body } = getValidated<{ reason: string }, unknown, { id: number }>(res);
+      const data = await this.service.requestCancellationApproval(params.id, req.user, body.reason);
+      sendSuccess(res, data, "Pengajuan pembatalan dikirim untuk persetujuan", 201);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  listAttachments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) throw new AppError(401, "Autentikasi diperlukan");
+      const { params } = getValidated<unknown, unknown, { id: number }>(res);
+      sendSuccess(res, await this.service.listAttachments(params.id, req.user), "OK", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  addAttachment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) throw new AppError(401, "Autentikasi diperlukan");
+      const { params, body } = getValidated<
+        { fileName: string; mimeType: string; fileSize: number; fileUrl: string },
+        unknown,
+        { id: number }
+      >(res);
+      sendSuccess(res, await this.service.addAttachment(params.id, req.user, body), "Lampiran ditambahkan", 201);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  listComments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) throw new AppError(401, "Autentikasi diperlukan");
+      const { params } = getValidated<unknown, unknown, { id: number }>(res);
+      sendSuccess(res, await this.service.listComments(params.id, req.user), "OK", 200);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  addComment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) throw new AppError(401, "Autentikasi diperlukan");
+      const { params, body } = getValidated<{ message: string }, unknown, { id: number }>(res);
+      sendSuccess(res, await this.service.addComment(params.id, req.user, body.message), "Komentar ditambahkan", 201);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  deleteComment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      if (!req.user) throw new AppError(401, "Autentikasi diperlukan");
+      const { params } = getValidated<unknown, unknown, { id: number; commentId: number }>(res);
+      sendSuccess(
+        res,
+        await this.service.softDeleteComment(params.id, params.commentId, req.user),
+        "Komentar dihapus",
+        200
+      );
     } catch (err) {
       next(err);
     }

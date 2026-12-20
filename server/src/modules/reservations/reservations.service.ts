@@ -1,5 +1,6 @@
 import type {
   PaymentStatus,
+  Prisma,
   PrismaClient,
   ReservationStatus,
 } from "@prisma/client";
@@ -13,9 +14,16 @@ import type { AuthUser } from "../../middlewares/auth.middleware";
 import { AppError } from "../../middlewares/error.middleware";
 import { generateBookingCode, generateOrderId } from "../../utils/booking-code";
 import { diffDays, formatUtcDate, parseUtcDate } from "../../utils/date";
+import { sendUserNotification } from "../../utils/notifications";
+import { recordAuditLog, sha256Hex } from "../../utils/security";
+import { dispatchOutboundWebhook } from "../enterprise/integrations.service";
+import { assertPeriodOpen } from "../enterprise/periods.service";
+import { computePromoDiscount } from "../enterprise/promos.service";
 import type { CreateReservationInput } from "./reservations.schema";
 
 const PAYMENT_EXPIRY_MINUTES = 30;
+const HIGH_VALUE_APPROVAL_THRESHOLD = 5_000_000;
+const MAX_ATTACHMENTS_PER_RESERVATION = 5;
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 export interface PaymentSummaryDto {
@@ -253,8 +261,9 @@ export class ReservationsService {
 
   async createReservation(
     userId: number,
-    input: CreateReservationInput
-  ): Promise<CreateReservationResultDto> {
+    input: CreateReservationInput,
+    idempotencyKey?: string
+  ): Promise<CreateReservationResultDto & { idempotent?: boolean }> {
     const checkInDate = parseUtcDate(input.checkIn);
     const checkOutDate = parseUtcDate(input.checkOut);
     const totalNights = diffDays(checkInDate, checkOutDate);
@@ -262,6 +271,26 @@ export class ReservationsService {
     const expiresAt = new Date(
       now.getTime() + PAYMENT_EXPIRY_MINUTES * 60 * 1000
     );
+
+    await assertPeriodOpen(this.prisma, checkInDate);
+
+    const normalizedIdemKey = idempotencyKey?.trim() ? `${userId}:${idempotencyKey.trim()}`.slice(0, 100) : null;
+    const payloadHash = normalizedIdemKey ? sha256Hex(JSON.stringify(input)) : null;
+
+    if (normalizedIdemKey) {
+      const cached = await this.prisma.idempotencyKey.findUnique({
+        where: { key: normalizedIdemKey },
+      });
+      if (cached && cached.expiresAt.getTime() > now.getTime()) {
+        const stored = cached.responseJson as { payloadHash?: string; result?: CreateReservationResultDto };
+        if (stored?.payloadHash && stored.payloadHash !== payloadHash) {
+          throw new AppError(409, "Idempotency-Key telah digunakan untuk permintaan berbeda");
+        }
+        if (stored?.result) {
+          return { ...stored.result, idempotent: true };
+        }
+      }
+    }
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -333,7 +362,7 @@ export class ReservationsService {
           room = fetched;
         }
 
-        if (room.status !== "active") {
+        if (room.status !== "active" || ("deletedAt" in room && (room as { deletedAt?: Date | null }).deletedAt)) {
           throw new AppError(409, "Kamar sedang tidak tersedia");
         }
 
@@ -362,7 +391,22 @@ export class ReservationsService {
         }
 
         const unitPrice = toNumber(room.pricePerNight);
-        const totalPrice = unitPrice * totalNights;
+        const subtotal = unitPrice * totalNights;
+        let promoId: number | null = null;
+        let discountAmount = 0;
+        let totalPrice = subtotal;
+
+        if (input.promoCode) {
+          const promoCalc = await computePromoDiscount(tx, input.promoCode, totalNights, subtotal, now);
+          promoId = promoCalc.promoId;
+          discountAmount = promoCalc.discountAmount;
+          totalPrice = promoCalc.finalTotal;
+          await tx.promo.update({
+            where: { id: promoId },
+            data: { usedCount: { increment: 1 } },
+          });
+        }
+
         const bookingCode = generateBookingCode(now);
 
         const reservation = await tx.reservation.create({
@@ -370,19 +414,22 @@ export class ReservationsService {
             bookingCode,
             userId,
             roomId: room.id,
+            promoId,
             checkIn: checkInDate,
             checkOut: checkOutDate,
             guestCount: input.guestCount,
             totalNights,
             roomPrice: unitPrice,
+            discountAmount,
             totalPrice,
             status: "pending_payment",
+            idempotencyKey: normalizedIdemKey,
             notes: input.notes ?? null,
             expiresAt,
           },
         });
 
-        return { reservation, room, user, unitPrice, totalPrice };
+        return { reservation, room, user, unitPrice, discountAmount, totalPrice };
       },
       TX_OPTIONS
     );
@@ -394,12 +441,20 @@ export class ReservationsService {
         orderId,
         grossAmount: created.totalPrice,
         expiryMinutes: PAYMENT_EXPIRY_MINUTES,
-        item: {
-          id: `ROOM-${created.room.roomNumber}`,
-          name: `${created.room.name} (${totalNights} malam)`,
-          price: created.unitPrice,
-          quantity: totalNights,
-        },
+        item:
+          created.discountAmount > 0
+            ? {
+                id: `ROOM-${created.room.roomNumber}`,
+                name: `${created.room.name} (${totalNights} malam - Promo)`,
+                price: created.totalPrice,
+                quantity: 1,
+              }
+            : {
+                id: `ROOM-${created.room.roomNumber}`,
+                name: `${created.room.name} (${totalNights} malam)`,
+                price: created.unitPrice,
+                quantity: totalNights,
+              },
         customer: {
           name: created.user.name,
           email: created.user.email,
@@ -420,7 +475,7 @@ export class ReservationsService {
         },
       });
 
-      return {
+      const responsePayload: CreateReservationResultDto = {
         reservation: mapReservationCore(created.reservation),
         payment: {
           id: payment.id,
@@ -432,6 +487,62 @@ export class ReservationsService {
           expiredAt: payment.expiredAt ? payment.expiredAt.toISOString() : null,
         },
       };
+
+      if (normalizedIdemKey && this.prisma.idempotencyKey?.create) {
+        await this.prisma.idempotencyKey
+          .create({
+            data: {
+              key: normalizedIdemKey,
+              userId,
+              endpoint: "POST /api/reservations",
+              responseCode: 201,
+              responseJson: { payloadHash, result: responsePayload } as unknown as Prisma.InputJsonValue,
+              expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+            },
+          })
+          .catch(() => {});
+      }
+
+      if (created.totalPrice >= HIGH_VALUE_APPROVAL_THRESHOLD) {
+        await this.prisma.reservationApproval
+          .create({
+            data: {
+              reservationId: created.reservation.id,
+              actionType: "high_value_booking",
+              requestedById: userId,
+              status: "pending",
+              reason: `Reservasi bernilai Rp ${created.totalPrice.toLocaleString("id-ID")} memerlukan verifikasi supervisor sebelum check-in`,
+            },
+          })
+          .catch(() => {});
+      }
+
+      await recordAuditLog(this.prisma, {
+        actorId: userId,
+        tableName: "reservations",
+        recordId: created.reservation.id,
+        action: "INSERT",
+        newData: {
+          bookingCode: created.reservation.bookingCode,
+          totalPrice: created.totalPrice,
+          discountAmount: created.discountAmount,
+        },
+      }).catch(() => {});
+
+      await sendUserNotification(this.prisma, {
+        userId,
+        category: "booking",
+        title: "Reservasi Dibuat",
+        message: `Reservasi ${created.reservation.bookingCode} berhasil dibuat. Selesaikan pembayaran sebelum batas waktu.`,
+      });
+
+      void dispatchOutboundWebhook(this.prisma, "reservation.created", {
+        bookingCode: created.reservation.bookingCode,
+        totalPrice: created.totalPrice,
+        roomNumber: created.room.roomNumber,
+      }).catch(() => {});
+
+      return responsePayload;
     } catch (err) {
       await this.prisma.reservation.update({
         where: { id: created.reservation.id },
@@ -607,6 +718,8 @@ export class ReservationsService {
       );
     }
 
+    await assertPeriodOpen(this.prisma, existing.checkIn);
+
     const updated = await this.prisma.$transaction(
       async (tx) => {
         const res = await tx.reservation.update({
@@ -624,7 +737,145 @@ export class ReservationsService {
       TX_OPTIONS
     );
 
+    await recordAuditLog(this.prisma, {
+      actorId: actor.id,
+      tableName: "reservations",
+      recordId: updated.id,
+      action: "UPDATE",
+      oldData: { status: existing.status },
+      newData: { status: "cancelled" },
+    }).catch(() => {});
+
     return mapReservationCore(updated);
+  }
+
+  async requestCancellationApproval(
+    reservationId: number,
+    actor: AuthUser,
+    reason: string
+  ) {
+    const existing = await this.prisma.reservation.findUnique({ where: { id: reservationId } });
+    if (!existing) throw new AppError(404, "Reservasi tidak ditemukan");
+    if (existing.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Anda tidak memiliki akses ke reservasi ini");
+    }
+    const approval = await this.prisma.reservationApproval.create({
+      data: {
+        reservationId,
+        actionType: "cancel_paid_or_locked",
+        requestedById: actor.id,
+        status: "pending",
+        reason,
+      },
+    });
+    return approval;
+  }
+
+  async listAttachments(reservationId: number, actor: AuthUser) {
+    const resv = await this.prisma.reservation.findUnique({ where: { id: reservationId } });
+    if (!resv) throw new AppError(404, "Reservasi tidak ditemukan");
+    if (resv.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Akses ditolak");
+    }
+    return this.prisma.reservationAttachment.findMany({
+      where: { reservationId },
+      orderBy: [{ createdAt: "desc" }],
+    });
+  }
+
+  async addAttachment(
+    reservationId: number,
+    actor: AuthUser,
+    input: { fileName: string; mimeType: string; fileSize: number; fileUrl: string }
+  ) {
+    const resv = await this.prisma.reservation.findUnique({ where: { id: reservationId } });
+    if (!resv) throw new AppError(404, "Reservasi tidak ditemukan");
+    if (resv.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Akses ditolak");
+    }
+    const currentCount = await this.prisma.reservationAttachment.count({ where: { reservationId } });
+    if (currentCount >= MAX_ATTACHMENTS_PER_RESERVATION) {
+      throw new AppError(400, `Maksimal ${MAX_ATTACHMENTS_PER_RESERVATION} lampiran per reservasi`);
+    }
+    return this.prisma.reservationAttachment.create({
+      data: {
+        reservationId,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        fileSize: input.fileSize,
+        fileUrl: input.fileUrl,
+        uploadedById: actor.id,
+      },
+    });
+  }
+
+  async listComments(reservationId: number, actor: AuthUser) {
+    const resv = await this.prisma.reservation.findUnique({ where: { id: reservationId } });
+    if (!resv) throw new AppError(404, "Reservasi tidak ditemukan");
+    if (resv.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Akses ditolak");
+    }
+    const rows = await this.prisma.reservationComment.findMany({
+      where: { reservationId, deletedAt: null },
+      orderBy: [{ createdAt: "asc" }],
+    });
+    return rows;
+  }
+
+  async addComment(reservationId: number, actor: AuthUser, message: string) {
+    const resv = await this.prisma.reservation.findUnique({ where: { id: reservationId } });
+    if (!resv) throw new AppError(404, "Reservasi tidak ditemukan");
+    if (resv.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Akses ditolak");
+    }
+    const mentionMatches = Array.from(message.matchAll(/@([a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|[a-zA-Z0-9._-]+)/g)).map(
+      (m) => m[1]
+    );
+    const created = await this.prisma.reservationComment.create({
+      data: {
+        reservationId,
+        userId: actor.id,
+        message,
+        mentionsJson: mentionMatches,
+      },
+    });
+
+    if (mentionMatches.length > 0) {
+      const users = await this.prisma.user.findMany({
+        select: { id: true, email: true, name: true },
+      });
+      for (const m of mentionMatches) {
+        const lower = m.toLowerCase();
+        const found = users.find(
+          (u) =>
+            u.email.toLowerCase() === lower ||
+            u.name.toLowerCase().replace(/\s+/g, "") === lower
+        );
+        if (found && found.id !== actor.id) {
+          await sendUserNotification(this.prisma, {
+            userId: found.id,
+            category: "booking",
+            title: `Anda disebut pada komentar ${resv.bookingCode}`,
+            message: message.slice(0, 140),
+          });
+        }
+      }
+    }
+    return created;
+  }
+
+  async softDeleteComment(reservationId: number, commentId: number, actor: AuthUser) {
+    const comment = await this.prisma.reservationComment.findUnique({ where: { id: commentId } });
+    if (!comment || comment.reservationId !== reservationId) {
+      throw new AppError(404, "Komentar tidak ditemukan");
+    }
+    if (comment.userId !== actor.id && actor.role !== "admin") {
+      throw new AppError(403, "Akses ditolak");
+    }
+    return this.prisma.reservationComment.update({
+      where: { id: commentId },
+      data: { deletedAt: new Date(), deletedById: actor.id },
+    });
   }
 
   async payReservation(

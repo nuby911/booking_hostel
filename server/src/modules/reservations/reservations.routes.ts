@@ -6,9 +6,13 @@ import { requireAuth } from "../../middlewares/auth.middleware";
 import { validate } from "../../middlewares/validate.middleware";
 import { ReservationsController } from "./reservations.controller";
 import {
+  attachmentInputSchema,
   bookingCodeParamSchema,
+  cancelRequestSchema,
+  commentIdParamSchema,
   createReservationSchema,
   listMyReservationsQuerySchema,
+  reservationCommentSchema,
   reservationIdParamSchema,
 } from "./reservations.schema";
 import { ReservationsService } from "./reservations.service";
@@ -48,6 +52,48 @@ export function createReservationsRouter(
     requireAuth,
     validate({ params: reservationIdParamSchema }),
     controller.pay
+  );
+
+  router.post(
+    "/:id/cancel-request",
+    requireAuth,
+    validate({ params: reservationIdParamSchema, body: cancelRequestSchema }),
+    controller.requestCancelApproval
+  );
+
+  router.get(
+    "/:id/attachments",
+    requireAuth,
+    validate({ params: reservationIdParamSchema }),
+    controller.listAttachments
+  );
+
+  router.post(
+    "/:id/attachments",
+    requireAuth,
+    validate({ params: reservationIdParamSchema, body: attachmentInputSchema }),
+    controller.addAttachment
+  );
+
+  router.get(
+    "/:id/comments",
+    requireAuth,
+    validate({ params: reservationIdParamSchema }),
+    controller.listComments
+  );
+
+  router.post(
+    "/:id/comments",
+    requireAuth,
+    validate({ params: reservationIdParamSchema, body: reservationCommentSchema }),
+    controller.addComment
+  );
+
+  router.delete(
+    "/:id/comments/:commentId",
+    requireAuth,
+    validate({ params: commentIdParamSchema }),
+    controller.deleteComment
   );
 
   router.post(

@@ -14,6 +14,11 @@ import type {
   RoomImage,
   User,
 } from "@prisma/client";
+import {
+  createEnterpriseDelegates,
+  createEnterpriseStore,
+  type EnterpriseStore,
+} from "./mock-enterprise";
 
 type WhereValue = unknown;
 
@@ -117,7 +122,7 @@ function sortRows<T extends Record<string, unknown>>(
   });
 }
 
-export interface MockPrismaStore {
+export interface MockPrismaStore extends EnterpriseStore {
   users: User[];
   rooms: Room[];
   roomImages: RoomImage[];
@@ -153,6 +158,7 @@ export function createMockPrisma(): MockPrismaClient {
     chatMessages: [],
     passwordResetTokens: [],
     reviews: [],
+    ...createEnterpriseStore(),
   };
 
   const seq = {
@@ -196,6 +202,18 @@ export function createMockPrisma(): MockPrismaClient {
         const clauses = Array.isArray(val) ? val : [val];
         if (
           !clauses.some((clause) =>
+            matchRecord(record, clause as Record<string, unknown>, customMatchers)
+          )
+        ) {
+          return false;
+        }
+        continue;
+      }
+
+      if (key === "NOT") {
+        const clauses = Array.isArray(val) ? val : [val];
+        if (
+          clauses.some((clause) =>
             matchRecord(record, clause as Record<string, unknown>, customMatchers)
           )
         ) {
@@ -280,18 +298,22 @@ export function createMockPrisma(): MockPrismaClient {
     bookingCode: string;
     userId: number;
     roomId: number;
+    promoId?: number | null;
     checkIn: Date;
     checkOut: Date;
     guestCount: number;
     totalNights: number;
     roomPrice: number;
+    discountAmount?: number;
     totalPrice: number;
     status: Reservation["status"];
-    identityNumber: string | null;
+    identityNumber?: string | null;
+    identityEncrypted?: string | null;
+    idempotencyKey?: string | null;
     notes: string | null;
     expiresAt: Date;
-    checkedInAt: Date | null;
-    checkedOutAt: Date | null;
+    checkedInAt?: Date | null;
+    checkedOutAt?: Date | null;
   }
 
   const createUserRecord = (data: {
@@ -300,6 +322,11 @@ export function createMockPrisma(): MockPrismaClient {
     phone?: string | null;
     passwordHash: string;
     role?: User["role"];
+    emailVerified?: boolean;
+    isActive?: boolean;
+    twoFactorEnabled?: boolean;
+    consentVersion?: string | null;
+    consentAcceptedAt?: Date | null;
   }): User => {
     if (store.users.some((u) => u.email === data.email)) {
       const err = new Error("Unique constraint failed on email") as Error & {
@@ -316,6 +343,17 @@ export function createMockPrisma(): MockPrismaClient {
       phone: data.phone ?? null,
       passwordHash: data.passwordHash,
       role: data.role ?? "guest",
+      isActive: data.isActive ?? true,
+      deactivatedReason: null,
+      deactivatedAt: null,
+      emailVerified: data.emailVerified ?? true,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      twoFactorEnabled: data.twoFactorEnabled ?? false,
+      deletedAt: null,
+      anonymizedAt: null,
+      consentVersion: data.consentVersion ?? null,
+      consentAcceptedAt: data.consentAcceptedAt ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -342,6 +380,7 @@ export function createMockPrisma(): MockPrismaClient {
       capacity: data.capacity,
       pricePerNight: data.pricePerNight as unknown as Room["pricePerNight"],
       status: data.status ?? "active",
+      deletedAt: null,
       createdAt: now,
       updatedAt: now,
     } satisfies Room;
@@ -356,14 +395,18 @@ export function createMockPrisma(): MockPrismaClient {
       bookingCode: data.bookingCode,
       userId: data.userId,
       roomId: data.roomId,
+      promoId: data.promoId ?? null,
       checkIn: data.checkIn,
       checkOut: data.checkOut,
       guestCount: data.guestCount,
       totalNights: data.totalNights,
       roomPrice: data.roomPrice as unknown as Reservation["roomPrice"],
+      discountAmount: (data.discountAmount ?? 0) as unknown as Reservation["discountAmount"],
       totalPrice: data.totalPrice as unknown as Reservation["totalPrice"],
       status: data.status,
       identityNumber: data.identityNumber ?? null,
+      identityEncrypted: data.identityEncrypted ?? null,
+      idempotencyKey: data.idempotencyKey ?? null,
       notes: data.notes ?? null,
       expiresAt: data.expiresAt,
       checkedInAt: data.checkedInAt ?? null,
@@ -574,11 +617,13 @@ export function createMockPrisma(): MockPrismaClient {
         return found ? { ...found } : null;
       },
 
-      async create(args: { data: { name: string; icon?: string } }) {
+      async create(args: { data: { name: string; icon?: string; parentId?: number | null } }) {
         const created: Facility = {
           id: seq.facility++,
           name: args.data.name,
           icon: args.data.icon ?? "check",
+          parentId: args.data.parentId ?? null,
+          deletedAt: null,
           createdAt: new Date(),
         };
         store.facilities.push(created);
@@ -587,7 +632,7 @@ export function createMockPrisma(): MockPrismaClient {
 
       async update(args: {
         where: { id: number };
-        data: Partial<Pick<Facility, "name" | "icon">>;
+        data: Partial<Pick<Facility, "name" | "icon" | "parentId" | "deletedAt">>;
       }) {
         const idx = store.facilities.findIndex((f) => f.id === args.where.id);
         if (idx === -1) throw new Error("Facility not found");
@@ -626,6 +671,8 @@ export function createMockPrisma(): MockPrismaClient {
           id: seq.facility++,
           name: args.create.name,
           icon: args.create.icon,
+          parentId: null,
+          deletedAt: null,
           createdAt: new Date(),
         };
         store.facilities.push(created);
@@ -670,6 +717,12 @@ export function createMockPrisma(): MockPrismaClient {
         });
         if (!found) return null;
         return hydrateRoom(found, args.include, args.select);
+      },
+
+      async count(args?: { where?: Record<string, unknown> }) {
+        return store.rooms.filter((r) =>
+          matchRecord(r as unknown as Record<string, unknown>, args?.where)
+        ).length;
       },
 
       async create(args: {
@@ -840,6 +893,8 @@ export function createMockPrisma(): MockPrismaClient {
           storagePath: string | null;
           isPrimary: boolean;
           sortOrder: number;
+          version?: number;
+          fileSize?: number;
         };
       }) {
         const created: RoomImage = {
@@ -849,6 +904,8 @@ export function createMockPrisma(): MockPrismaClient {
           storagePath: args.data.storagePath,
           isPrimary: args.data.isPrimary,
           sortOrder: args.data.sortOrder,
+          version: args.data.version ?? 1,
+          fileSize: args.data.fileSize ?? 0,
           createdAt: new Date(),
         };
         store.roomImages.push(created);
@@ -888,6 +945,10 @@ export function createMockPrisma(): MockPrismaClient {
     },
 
     hostelSetting: {
+      async findMany() {
+        return store.hostelSettings.map((s) => ({ ...s }));
+      },
+
       async findUnique(args: { where: { id: number } }) {
         const found = store.hostelSettings.find((s) => s.id === args.where.id);
         return found ? { ...found } : null;
@@ -1126,11 +1187,11 @@ export function createMockPrisma(): MockPrismaClient {
             totalPrice:
               args.update.totalPrice as unknown as Reservation["totalPrice"],
             status: args.update.status,
-            identityNumber: args.update.identityNumber,
+            identityNumber: args.update.identityNumber ?? null,
             notes: args.update.notes,
             expiresAt: args.update.expiresAt,
-            checkedInAt: args.update.checkedInAt,
-            checkedOutAt: args.update.checkedOutAt,
+            checkedInAt: args.update.checkedInAt ?? null,
+            checkedOutAt: args.update.checkedOutAt ?? null,
             updatedAt: new Date(),
           };
           return { ...store.reservations[idx] };
@@ -1701,6 +1762,13 @@ export function createMockPrisma(): MockPrismaClient {
     async $disconnect(): Promise<void> {
       return;
     },
+
+    ...createEnterpriseDelegates(
+      store,
+      matchRecord as unknown as Parameters<typeof createEnterpriseDelegates>[1],
+      sortRows as unknown as Parameters<typeof createEnterpriseDelegates>[2],
+      applySelect
+    ),
   };
 
   return client as unknown as MockPrismaClient;

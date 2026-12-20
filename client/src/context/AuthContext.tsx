@@ -14,7 +14,7 @@ import {
   setStoredToken,
   setUnauthorizedHandler,
 } from "@/lib/api";
-import type { AuthResponse, User } from "@/types";
+import type { AuthResponse, TwoFactorChallengeResponse, User } from "@/types";
 
 export interface LoginPayload {
   email: string;
@@ -39,6 +39,14 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (payload: LoginPayload) => Promise<User>;
+  loginWithChallenge: (
+    payload: LoginPayload
+  ) => Promise<
+    | { requiresTwoFactor: true; challengeToken: string; devOtpCode?: string }
+    | { requiresTwoFactor: false; user: User }
+  >;
+  completeTokenLogin: (token: string, user: User) => void;
+  refreshUser: () => Promise<void>;
   register: (payload: RegisterPayload) => Promise<User>;
   logout: () => void;
   updateProfile: (payload: UpdateProfilePayload) => Promise<User>;
@@ -99,13 +107,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (payload: LoginPayload): Promise<User> => {
-    const res = await api.post<AuthResponse>("/auth/login", payload);
-    setStoredToken(res.data.token);
-    setToken(res.data.token);
-    setUser(res.data.user);
-    return res.data.user;
+  const completeTokenLogin = useCallback((nextToken: string, nextUser: User) => {
+    setStoredToken(nextToken);
+    setToken(nextToken);
+    setUser(nextUser);
   }, []);
+
+  const refreshUser = useCallback(async () => {
+    const res = await api.get<User>("/auth/me");
+    setUser(res.data);
+  }, []);
+
+  const loginWithChallenge = useCallback(async (payload: LoginPayload) => {
+    const res = await api.post<AuthResponse | TwoFactorChallengeResponse>(
+      "/auth/login",
+      payload
+    );
+    if ("requiresTwoFactor" in res.data && res.data.requiresTwoFactor) {
+      return {
+        requiresTwoFactor: true as const,
+        challengeToken: res.data.challengeToken,
+        devOtpCode: res.data.devOtpCode,
+      };
+    }
+    const authData = res.data as AuthResponse;
+    setStoredToken(authData.token);
+    setToken(authData.token);
+    setUser(authData.user);
+    return { requiresTwoFactor: false as const, user: authData.user };
+  }, []);
+
+  const login = useCallback(async (payload: LoginPayload): Promise<User> => {
+    const result = await loginWithChallenge(payload);
+    if (result.requiresTwoFactor) {
+      throw new Error("Verifikasi dua langkah (OTP) diperlukan");
+    }
+    return result.user;
+  }, [loginWithChallenge]);
 
   const register = useCallback(async (payload: RegisterPayload): Promise<User> => {
     const cleanedPhone = payload.phone?.trim() ? payload.phone.trim() : null;
@@ -141,11 +179,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user && token),
       login,
+      loginWithChallenge,
+      completeTokenLogin,
+      refreshUser,
       register,
       logout,
       updateProfile,
     }),
-    [user, token, isLoading, login, register, logout, updateProfile],
+    [
+      user,
+      token,
+      isLoading,
+      login,
+      loginWithChallenge,
+      completeTokenLogin,
+      refreshUser,
+      register,
+      logout,
+      updateProfile,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

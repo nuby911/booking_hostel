@@ -11,6 +11,7 @@ import { AdminReviewsPage } from "@/pages/admin/AdminReviewsPage";
 import { AdminFaqsPage } from "@/pages/admin/AdminFaqsPage";
 import { AdminReportsPage } from "@/pages/admin/AdminReportsPage";
 import { AdminSettingsPage } from "@/pages/admin/AdminSettingsPage";
+import { AdminEnterprisePage } from "@/pages/admin/AdminEnterprisePage";
 import { HomePage } from "@/pages/guest/HomePage";
 import { RoomsPage } from "@/pages/guest/RoomsPage";
 import { RoomDetailPage } from "@/pages/guest/RoomDetailPage";
@@ -38,6 +39,7 @@ export function App() {
           <Route path="faqs" element={<AdminFaqsPage />} />
           <Route path="reports" element={<AdminReportsPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
+          <Route path="enterprise" element={<AdminEnterprisePage />} />
         </Route>
       </Route>
 

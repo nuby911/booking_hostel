@@ -1,6 +1,7 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { LogOut, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -86,6 +87,7 @@ export function GuestNavbar() {
                   Admin
                 </Link>
               ) : null}
+              <NotificationBell />
               <Link
                 to="/profile"
                 className={cn(

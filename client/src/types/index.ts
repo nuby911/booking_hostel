@@ -23,12 +23,21 @@ export interface User {
   email: string;
   phone: string | null;
   role: UserRole;
+  twoFactorEnabled?: boolean;
+  emailVerified?: boolean;
   createdAt?: string;
 }
 
 export interface AuthResponse {
   token: string;
   user: User;
+  requiresTwoFactor?: false;
+}
+
+export interface TwoFactorChallengeResponse {
+  requiresTwoFactor: true;
+  challengeToken: string;
+  devOtpCode?: string;
 }
 
 export interface Facility {
@@ -234,6 +243,8 @@ export interface CreateReservationPayload {
   checkOut: string;
   guestCount: number;
   notes?: string;
+  promoCode?: string;
+  idempotencyKey?: string;
 }
 
 export interface CreateReservationResponse {
@@ -460,4 +471,67 @@ export interface AdminReviewItem {
     name: string;
   };
   bookingCode: string;
+}
+
+export interface PromoValidationResult {
+  promoId: number;
+  code: string;
+  name: string;
+  discountType: string;
+  discountValue: number;
+  discountAmount: number;
+  finalTotal: number;
+}
+
+export interface UserNotificationItem {
+  id: number;
+  category: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface NotificationsResponse {
+  unreadCount: number;
+  items: UserNotificationItem[];
+}
+
+export interface NotificationPreferences {
+  userId: number;
+  enableBooking: boolean;
+  enableSecurity: boolean;
+  enablePromo: boolean;
+  enableReport: boolean;
+}
+
+export interface UserSessionItem {
+  id: number;
+  deviceName: string;
+  ipAddress: string | null;
+  isTrusted: boolean;
+  isCurrent: boolean;
+  lastActiveAt: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface LoginHistoryItem {
+  id: number;
+  email: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  success: boolean;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface ApiKeyItem {
+  id: number;
+  name: string;
+  keyPrefix: string;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  rawKey?: string;
 }

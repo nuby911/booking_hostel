@@ -79,6 +79,15 @@ const envSchema = z
       emptyToUndefined,
       z.string().default("HOSTELIA <onboarding@resend.dev>")
     ),
+
+    // Enterprise Security, Encryption, OAuth & Verification (optional in dev/test)
+    APP_ENCRYPTION_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    GOOGLE_CLIENT_ID: z.preprocess(emptyToUndefined, z.string().optional()),
+    GOOGLE_CLIENT_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+    REQUIRE_EMAIL_VERIFICATION: z.preprocess(
+      (val) => val === true || val === "true",
+      z.boolean().default(false)
+    ),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production") {
